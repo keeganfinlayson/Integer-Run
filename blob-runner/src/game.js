@@ -15,22 +15,16 @@ const formations=new Map();let visualDt=0;let armyBounds=[],armyLabels=[],placed
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const mix=(a,b,t)=>a+(b-a)*t;
 function footprint(n,sc=1){const r=Math.max(2,Math.min(12,half*.033)*sc),cap=half*.76*sc;return {r,spread:cap*(1-Math.exp(-r*Math.sqrt(Math.max(0,n))*1.3/cap))};}
-const massSprites={};
-for(const sign of [1,-1]){
- const image=document.createElement('canvas');image.width=320;image.height=190;const g=image.getContext('2d');
- g.fillStyle=sign>0?'#148dce':'#ce2c50';g.beginPath();g.ellipse(160,100,153,82,0,0,7);g.fill();
- const points=Array.from({length:480},(_,i)=>{const a=i*2.399963,r=Math.sqrt((i+.5)/480);return {x:160+Math.cos(a)*r*150,y:100+Math.sin(a)*r*78};}).sort((a,b)=>a.y-b.y);
- for(const p of points)g.drawImage(sprites[sign],p.x-7,p.y-10,14,14);
- massSprites[sign]=image;
-}
+// Large armies share one lightweight shadow, not a second opaque blob swarm.
+// Each rendered character is a single distinct unit.
 function resize(){const bounds=$('stage').getBoundingClientRect();W=bounds.width;H=bounds.height;dpr=Math.min(devicePixelRatio||1,1.5)*quality;canvas.width=Math.round(W*dpr);canvas.height=Math.round(H*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);half=Math.min(W*.30,H*.55);horizon=H*.22;near=H*.78;unit=Math.min(W/440,H/700,1.3);}
 addEventListener('resize',resize);resize();
-function project(x,d){const sc=1/(1+Math.max(-160,d)/510),far=1/(1+LEVEL.view/510);return {x:W/2+(x-cameraX)*half*sc,y:horizon+(near-horizon)*(sc-far)/(1-far),sc};}
+function project(x,d){const sc=1/(1+Math.max(-160,d)/510),far=1/(1+1670/510);return {x:W/2+(x-cameraX)*half*sc,y:horizon+(near-horizon)*(sc-far)/(1-far),sc};}
 function round(x,y,w,h,r){ctx.beginPath();ctx.roundRect(x,y,w,h,r);}
 function tag(x,y,text,color='#245d69',size=16){ctx.font=`800 ${size}px system-ui`;const width=ctx.measureText(text).width+18,height=size+13;ctx.fillStyle='#17364820';round(x-width/2,y-height/2+3,width,height,7);ctx.fill();ctx.fillStyle=color;round(x-width/2,y-height/2,width,height,7);ctx.fill();ctx.strokeStyle='#ffffffdd';ctx.lineWidth=1.5;ctx.stroke();ctx.fillStyle='white';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(text,x,y);}
 function message(text){ui.notice.textContent=text;}
-const checkpointKey='integer-runner-boss-v1';let bossFrame=null;
-function bossURL(){const url=new URL(location.pathname.includes('/blob-runner/')?'../boss.html':'boss.html',location.href);url.searchParams.set('v','20261119-stable-spots');return url;}
+const checkpointKey='integer-runner-v2-boss-checkpoint';let bossFrame=null;
+function bossURL(){const url=new URL('boss.html',location.href);url.searchParams.set('v','2.0.3');return url;}
 function saveCheckpoint(cp){try{localStorage.setItem(checkpointKey,JSON.stringify(cp));}catch(e){}}
 function readCheckpoint(){try{const cp=JSON.parse(localStorage.getItem(checkpointKey));return cp&&Number.isSafeInteger(cp.value)&&cp.value!==0&&Math.abs(cp.value)<=1000000?cp:null;}catch(e){return null;}}
 function launchBoss(value,only=false){const cp={value,only,level:selectedLevel,difficulty,seed:runSeed};saveCheckpoint(cp);s.mode='boss';keys.clear();held=0;
@@ -189,49 +183,128 @@ function crowd(x,y,sc,value,cap=budget,label=true,feed=null,key='player'){
  if(!v){v={mag:n,cx:targetX,particles:[],order:[],count:0};formations.set(key,v);}
  const dt=fresh?1:visualDt,blend=1-Math.exp(-dt*7);
  v.mag=mix(v.mag,n,blend);if(Math.abs(v.mag-n)<.02)v.mag=n;
- v.cx=mix(v.cx,targetX,1-Math.exp(-dt*12));
+ v.cx=mix(v.cx,targetX,1-Math.exp(-dt*15));
  const {r,spread}=footprint(v.mag,sc),count=Math.min(cap,Math.max(n?1:0,Math.round(v.mag)));
- // Keep the whole coherent footprint inside the roadway while permitting steering.
  const margin=clamp(1-(spread+r)/(half*sc),.08,.95),cx=clamp(v.cx,-margin,margin);
- if(n===0){return;}
+ if(n===0)return;
  const bounds={x1:Infinity,x2:-Infinity,y1:Infinity,y2:-Infinity,key};
-  if(count!==v.count){
+ if(count!==v.count){
   v.count=count;v.order=Array.from({length:count},(_,i)=>i);
   v.order.sort((a,b)=>Math.sin(a*2.399963)*Math.sqrt(a+.5)-Math.sin(b*2.399963)*Math.sqrt(b+.5));
  }
- if(v.mag>50&&!feed){
-  ctx.drawImage(massSprites[sign],W/2+(cx-cameraX)*half*sc-spread,y-spread*.65,spread*2,spread*1.2);draws++;Object.assign(bounds,{x1:W/2+(cx-cameraX)*half*sc-spread,x2:W/2+(cx-cameraX)*half*sc+spread,y1:y-spread*.65,y2:y+spread*.55});
+ // Shared shadow helps a dense group read as grounded without doubling sprites.
+ if(!feed && count>8){
+  ctx.save();ctx.fillStyle='#17394125';ctx.beginPath();
+  ctx.ellipse(W/2+(cx-cameraX)*half*sc,y+spread*.28,spread*.93,spread*.37,0,0,Math.PI*2);
+  ctx.fill();ctx.restore();
  }
+ let sumX=0,active=0;
  for(const i of v.order){
   const theta=i*2.399963,rad=Math.sqrt((i+.5)/Math.max(1,count));
   const ux=Math.cos(theta)*rad,uy=Math.sin(theta)*rad;
-  const jitter=Math.sin(i*91.73)*.055;
+  const jitter=Math.sin(i*91.73)*.045;
   const tx=cx+(ux+jitter)*spread/(half*sc);
   let particle=v.particles[i];
-  if(!particle){particle={x:cx+(ux+jitter)*spread/(half*sc)*.7,alpha:0};v.particles[i]=particle;}
-  const follow=7+(uy+1)*3+Math.sin(i*13.7);
+  if(!particle){
+   const lag=.76+(Math.sin(i*13.7)*.5+.5)*.59;
+   particle={x:cx+(ux+jitter)*spread/(half*sc)*.78,vy:uy,alpha:0,
+     lag,tail:(Math.sin(i*21.17)*.5+.5)<.15,phase:i*1.83};
+   v.particles[i]=particle;
+  }
+  // Visual followers have varied delays; their center is corrected below.
+  // None of these decorative positions affect gameplay collision checks.
+  const follow=(particle.tail?8:14)*particle.lag;
   particle.x=mix(particle.x,tx,1-Math.exp(-dt*follow));
-  particle.alpha=mix(particle.alpha,1,1-Math.exp(-dt*10));
-  const bob=Math.sin(time*(6.8+Math.sin(i*7.3)*.7)+i*1.83)*r*.16;
-  const sway=Math.sin(time*2.1+i*4.17)*r*.12;
-  let px=W/2+(clamp(particle.x,-1+r/(half*sc),1-r/(half*sc))-cameraX)*half*sc+sway;
-  let py=y+uy*spread*.57;
-  if(feed){const f=(i*.618033+time*1.55)%1;py=mix(feed.from,feed.to,f)+uy*r*1.2;px=mix(px,W/2+(cx-cameraX)*half*sc+ux*spread*.9,f);}
+  particle.vy=mix(particle.vy,uy,1-Math.exp(-dt*10));
+  particle.alpha=mix(particle.alpha,1,1-Math.exp(-dt*12));
+  sumX+=particle.x;active++;
+ }
+ const shift=active?cx-sumX/active:0;
+ // Draw the farthest units first, retaining original persistent particle IDs.
+ for(const i of v.order){
+  const particle=v.particles[i],theta=i*2.399963,rad=Math.sqrt((i+.5)/Math.max(1,count));
+  const ux=Math.cos(theta)*rad,uy=Math.sin(theta)*rad;
+  particle.x+=shift;
+  const bob=Math.sin(time*(6.8+Math.sin(i*7.3)*.7)+particle.phase)*r*.13;
+  let px=W/2+(clamp(particle.x,-1+r/(half*sc),1-r/(half*sc))-cameraX)*half*sc;
+  let py=y+particle.vy*spread*.57;
+  if(feed){const f=(i*.618033+time*1.55)%1;
+   py=mix(feed.from,feed.to,f)+uy*r*1.2;
+   px=mix(px,W/2+(cx-cameraX)*half*sc+ux*spread*.9,f);
+  }
   ctx.globalAlpha=clamp(particle.alpha,0,1);
-  ctx.drawImage(spriteFrames[sign][i%4],px-r,py-r*1.85+bob,r*2,r*2);draws++;bounds.x1=Math.min(bounds.x1,px-r);bounds.x2=Math.max(bounds.x2,px+r);bounds.y1=Math.min(bounds.y1,py-r*1.85+bob);bounds.y2=Math.max(bounds.y2,py+r*.15+bob);
+  ctx.drawImage(spriteFrames[sign][i%4],px-r,py-r*1.85+bob,r*2,r*2);draws++;
+  bounds.x1=Math.min(bounds.x1,px-r);bounds.x2=Math.max(bounds.x2,px+r);
+  bounds.y1=Math.min(bounds.y1,py-r*1.85+bob);bounds.y2=Math.max(bounds.y2,py+r*.15+bob);
  }
  ctx.globalAlpha=1;
  armyBounds.push(bounds);
  if(label)armyLabels.push({x:W/2+(cx-cameraX)*half*sc,text:signed(value),color:sign>0?'#087dcc':'#cc3654',size:Math.max(13,22*sc*unit),below:key==='player',bounds,key});
 }
 function pad(item,d,selected){
- const p=project(item.x,d),rx=Math.max(22,half*.25*p.sc),ry=rx*.42;
- ctx.fillStyle='#1b3a4738';ctx.beginPath();ctx.ellipse(p.x,p.y+4*p.sc,rx*1.06,ry*1.08,0,0,7);ctx.fill();
- ctx.save();ctx.shadowColor='#75e9ff';ctx.shadowBlur=selected?15:6;
- ctx.fillStyle=selected?'#2badd8':'#216d96';ctx.strokeStyle=selected?'#ecffff':'#73d7ef';ctx.lineWidth=selected?3:1.8;
- ctx.beginPath();ctx.ellipse(p.x,p.y,rx,ry,0,0,7);ctx.fill();ctx.stroke();ctx.restore();
- ctx.strokeStyle='#d7ffff66';ctx.lineWidth=1;ctx.beginPath();ctx.ellipse(p.x,p.y,rx*.89,ry*.75,0,0,7);ctx.stroke();
- ctx.fillStyle='#fff';ctx.font=`850 ${Math.max(13,Math.min(26,28*p.sc*unit))}px system-ui`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(item.label,p.x,p.y-1);
+ // Operations lie in the stone as light, using the boss arena's sign palette.
+ const p=project(item.x,d),negative=/[−-]/.test(item.label);
+ const color=negative?{glow:'255,76,110',edge:'#ff93a8',ink:'#fff3f5',outline:'#572234'}
+   :{glow:'51,197,244',edge:'#a8edff',ink:'#f8ffff',outline:'#173e5a'};
+ const rx=Math.max(24,half*.235*p.sc);
+ const pulse=1+.045*Math.sin(time*5+item.x*4);
+ ctx.save();ctx.translate(p.x,p.y);ctx.scale(1,.60);
+ ctx.globalCompositeOperation='screen';
+ const light=ctx.createRadialGradient(0,0,0,0,0,rx*1.95);
+ const power=selected?.47:.34;
+ light.addColorStop(0,`rgba(${color.glow},${power+.06})`);
+ light.addColorStop(.42,`rgba(${color.glow},${power*.70})`);
+ light.addColorStop(1,`rgba(${color.glow},0)`);
+ ctx.fillStyle=light;ctx.beginPath();ctx.arc(0,0,rx*1.95,0,Math.PI*2);ctx.fill();
+ ctx.strokeStyle=color.edge;ctx.globalAlpha=selected?.95:.68;
+ ctx.lineWidth=selected?2.5:1.7;
+ ctx.beginPath();ctx.ellipse(0,0,rx*pulse,rx*.66,0,0,Math.PI*2);ctx.stroke();
+ ctx.restore();
+ ctx.save();ctx.translate(p.x,p.y);ctx.scale(1,.72);
+ ctx.globalCompositeOperation='source-over';
+ ctx.font=`italic 850 ${Math.max(19,Math.min(34,35*p.sc*unit))}px system-ui`;
+ ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineJoin='round';
+ ctx.strokeStyle=color.outline;ctx.lineWidth=5.5;ctx.strokeText(item.label,0,0);
+ ctx.strokeStyle=negative?'#c5425e':'#2388b9';ctx.lineWidth=2.5;ctx.strokeText(item.label,0,0);
+ ctx.fillStyle=color.ink;ctx.fillText(item.label,0,0);
+ ctx.restore();
+}
+// One physical roadside sign ahead of each relevant math choice.
+// Its position is based on the preceding operation choice, not a screen HUD.
+function roadSignDistance(row,index){
+ const choice=LEVEL.rows.slice(0,index).reverse().find(r=>r.type==='pads');
+ return choice?Math.max(80,Math.min(row.z-220,choice.z-280)):row.z-570;
+}
+function drawRoadWarning(row,d){
+ const kind=row.type==='gate'?'size':row.sign>0?'positive':'negative';
+ const message=kind==='size'?`SIZE GATE <${row.capacity}`:kind==='positive'?'BLUE GATE':'RED GATE';
+ const accent=kind==='size'?'#c4cbb6':kind==='positive'?'#67c2ed':'#eb7c93';
+ const p=project(1.30,d),scale=p.sc;
+ // A billboard bolted to a physical roadside post. It scales with depth.
+ const width=264*scale,height=76*scale,top=p.y-183*scale;
+ const bx=p.x-width*.80,by=top;
+ ctx.save();
+ ctx.globalAlpha=clamp((LEVEL.view-d)/170,0,1);
+ // Two supports connect the warning to the outside edge of the masonry.
+ ctx.fillStyle='#63786f';
+ ctx.fillRect(p.x-7*scale,by+height-1*scale,8*scale,p.y-(by+height));
+ ctx.fillStyle='#b2b9ad';
+ ctx.fillRect(p.x-7*scale,by+height-1*scale,3*scale,p.y-(by+height));
+ ctx.fillStyle='rgba(24,44,42,.24)';
+ ctx.fillRect(bx+5*scale,by+6*scale,width,height);
+ ctx.fillStyle='#273c40';
+ ctx.fillRect(bx,by,width,height);
+ ctx.strokeStyle='#a9b8ad';ctx.lineWidth=Math.max(.8,2*scale);
+ ctx.strokeRect(bx,by,width,height);
+ ctx.fillStyle=accent;ctx.fillRect(bx+6*scale,by+6*scale,6*scale,height-12*scale);
+ ctx.textAlign='center';ctx.textBaseline='middle';
+ ctx.fillStyle='#e0e8e4';
+ ctx.font=`800 ${Math.max(5,14*scale)}px system-ui`;
+ ctx.fillText('WARNING',bx+width*.53,by+height*.31,width-28*scale);
+ ctx.fillStyle='#fffdf8';
+ ctx.font=`850 ${Math.max(9,23*scale)}px system-ui`;
+ ctx.fillText(message,bx+width*.53,by+height*.69,width-28*scale);
+ ctx.restore();
 }
 function gate(d){
  const p=project(0,d),roadHalf=half*p.sc,gateHeight=170*p.sc*unit;
@@ -273,6 +346,14 @@ function draw(){
  const fp=footprint(mag),margin=clamp(1-(fp.spread+fp.r)/half,.08,.95);
  cameraX=clamp(mix(v?v.cx:s.x,s.x,1-Math.exp(-dt*12)),-margin,margin);
  draws=0;armyBounds=[];armyLabels=[];if(s.boss){BlobBoss.draw(ctx,W,H,s.boss,s.value,time,spriteFrames,tag);return;}scene();
+ // Road warnings are scenery objects: they appear well before the choice,
+ // and disappear once the player has passed them.
+ for(let i=LEVEL.rows.length-1;i>=s.next;i--){
+  const row=LEVEL.rows[i];
+  if(row.type!=='signGate'&&row.type!=='gate')continue;
+  const d=roadSignDistance(row,i)-s.position;
+  if(d>=0&&d<=LEVEL.view)drawRoadWarning(row,d);
+ }
  for(let i=LEVEL.rows.length-1;i>=s.next;i--){
   const row=LEVEL.rows[i],d=row.z-s.position;if(d>LEVEL.view||d<0)continue;
   if(row.type==='gate')gate(d);

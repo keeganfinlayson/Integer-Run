@@ -3,16 +3,61 @@
  const TAU=Math.PI*2,fract=n=>n-Math.floor(n),noise=n=>fract(Math.sin(n*127.1+31.7)*43758.5453);
  function poly(c,points,color){c.fillStyle=color;c.beginPath();points.forEach((p,i)=>i?c.lineTo(p.x,p.y):c.moveTo(p.x,p.y));c.closePath();c.fill();}
  function creatures(){
+  // High-resolution cached drawings; Canvas still displays only small sprites.
+  // Silhouette, eyes, and color survive reduction to the smallest game sizes.
   const frames={};
-  for(const sign of [1,-1]){frames[sign]=[];for(let v=0;v<4;v++){
-   const image=document.createElement('canvas');image.width=image.height=64;const c=image.getContext('2d');
-   const shadow=c.createRadialGradient(32,54,1,32,54,25);shadow.addColorStop(0,'#122f4760');shadow.addColorStop(1,'#122f4700');c.fillStyle=shadow;c.beginPath();c.ellipse(32,54,25,7,0,0,TAU);c.fill();
-   const color=c.createRadialGradient(20,16,2,35,34,33);color.addColorStop(0,sign>0?'#a8f3ff':'#ffd0c8');color.addColorStop(.32,sign>0?'#45c9fc':'#ff7c87');color.addColorStop(.74,sign>0?'#088bd9':'#e83260');color.addColorStop(1,sign>0?'#085c9f':'#9c2147');
-   const tip=[0,3,-2,1][v];c.fillStyle=color;c.beginPath();c.moveTo(9,38);c.bezierCurveTo(7,20,17,12,25,11);c.bezierCurveTo(29,10,30,6-tip,33,7-tip);c.bezierCurveTo(37,8,35,11,41,13);c.bezierCurveTo(57,18,60,40,50,49);c.bezierCurveTo(39,59,11,56,9,38);c.fill();
-   c.strokeStyle=sign>0?'#086db5aa':'#a8234daa';c.lineWidth=1;c.stroke();
-   c.fillStyle='#ffffff90';c.beginPath();c.ellipse(22,20,6.5,4.5,-.65,0,TAU);c.fill();c.fillStyle='#ffffffbf';c.beginPath();c.ellipse(18.5,24,2,1.5,-.4,0,TAU);c.fill();
-   c.strokeStyle=sign>0?'#9deeff88':'#ffb5bf88';c.lineWidth=1.2;c.beginPath();c.ellipse(34,40,18,12,.05,.15,1.7);c.stroke();frames[sign].push(image);
-  }}return frames;
+  for(const sign of [1,-1]){
+   frames[sign]=[];
+   for(let v=0;v<4;v++){
+    const image=document.createElement('canvas');image.width=image.height=112;
+    const c=image.getContext('2d'),lean=[0,-3,2,1][v],squash=[0,1,-2,2][v];
+    c.fillStyle='#102e3940';c.beginPath();c.ellipse(56,97,36,8,0,0,TAU);c.fill();
+    c.save();c.translate(lean,0);
+    const shine=c.createRadialGradient(38,29,4,58,59,55);
+    if(sign>0){shine.addColorStop(0,'#c5fbff');shine.addColorStop(.27,'#61def8');shine.addColorStop(.68,'#199bd0');shine.addColorStop(1,'#11669e');}
+    else {shine.addColorStop(0,'#ffe1b2');shine.addColorStop(.25,'#ffae70');shine.addColorStop(.64,'#f25c48');shine.addColorStop(1,'#b02c45');}
+    c.fillStyle=shine;c.strokeStyle=sign>0?'#1d6595':'#9d3447';c.lineWidth=2.2;
+    c.beginPath();
+    c.moveTo(16,75);
+    c.bezierCurveTo(9,59,16,38,31,32);
+    if(sign>0){
+     c.bezierCurveTo(41,27,45,22+squash,53,14+squash);
+     c.bezierCurveTo(56,22,57,28,69,32);
+    }else{
+     // Short rising flame curl, rather than long detailed flames.
+     c.bezierCurveTo(39,31,41,20+squash,54,10+squash);
+     c.bezierCurveTo(53,23,60,27,69,31);
+    }
+    c.bezierCurveTo(91,36,99,54,96,72);
+    c.bezierCurveTo(94,89,75,96,54,95);
+    c.bezierCurveTo(33,96,21,89,16,75);
+    c.closePath();c.fill();c.stroke();
+    // A small highlight and a single translucent lower-body curve.
+    c.fillStyle='#ffffff74';c.beginPath();c.ellipse(33,42,10,16,-.38,0,TAU);c.fill();
+    c.fillStyle='#ffffff42';c.beginPath();c.ellipse(39,35,5,7,-.42,0,TAU);c.fill();
+    c.strokeStyle=sign>0?'#abf1ff80':'#ffdca680';c.lineWidth=2.3;
+    c.beginPath();c.ellipse(58,77,31,11,0,.12,2.6);c.stroke();
+    // Distinct eyes remain legible after downscaling to a 16px sprite.
+    for(const eye of [42,70]){
+     c.fillStyle='#ffffff';c.beginPath();c.ellipse(eye,60,9,11,.02,0,TAU);c.fill();
+     c.fillStyle='#203443';c.beginPath();c.ellipse(eye+1,62,4.2,6,0,0,TAU);c.fill();
+     c.fillStyle='#ffffff';c.beginPath();c.arc(eye+.1,58.5,2.1,0,TAU);c.fill();
+    }
+    c.strokeStyle='#235166';c.lineWidth=2.5;c.lineCap='round';
+    c.beginPath();c.moveTo(51,77);c.quadraticCurveTo(57,82,62,76);c.stroke();
+    if(sign>0){
+     // One water droplet/flow line, not a cloud of particles.
+     c.strokeStyle='#c3f8ff91';c.lineWidth=2;
+     c.beginPath();c.moveTo(24,69);c.quadraticCurveTo(24,77,31,80);c.stroke();
+    }else{
+     // Ember-like edge accent, kept within the sprite silhouette.
+     c.strokeStyle='#ffd68caa';c.lineWidth=2.4;
+     c.beginPath();c.moveTo(79,42);c.quadraticCurveTo(89,49,88,58);c.stroke();
+    }
+    c.restore();frames[sign].push(image);
+   }
+  }
+  return frames;
  }
  function block(c,x,y,w,h,color='#7c8c91',light='#bac7c6',shade='#4f646b'){
   c.fillStyle=shade;c.fillRect(x,y,w,h);c.fillStyle=color;c.fillRect(x+1,y+1,Math.max(0,w-2),Math.max(0,h-2));
