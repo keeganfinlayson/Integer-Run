@@ -21,31 +21,16 @@ let cached=false,previousCamera,previousForward;
 sprite.onload=schedule;
 function resize(){cached=false;previousCamera=undefined;widths.clear();schedule();const r=c.getBoundingClientRect();W=r.width;H=r.height;const d=Math.min(devicePixelRatio||1,1.5);c.width=W*d;c.height=H*d;g.setTransform(d,0,0,d,0,0);half=Math.min(W*.26,H*.7);near=H*.86;horizon=H*.20;}addEventListener('resize',resize);resize();
 function project(x,z){const d=z-s.forward,sc=1/(1+Math.max(-130,d)/510),far=1/(1+1100/510);return {x:W/2+(x-s.camera)*half*sc,y:horizon+(near-horizon)*(sc-far)/(1-far),sc};}
-// Two additive lights and one multiplication light. All positions are
-// independent spots on the stone, selected afresh around the arena.
+// The bridge extends to x = ±0.45. Even the inner pickup edges stay at ±0.79.
 const ARENA={halfW:1.8,nearZ:402,farZ:924,bossZ:864,unitZ:145};
-const roles=['addA','addB','mul'];
-const PAD_GLOW_SECONDS=1, PAD_TEXT_FADE=.25, MULTIPLY_CHANCE=.12;
-// The three illuminated choices give one operation per sign-wave cycle.
-// A new choice forms only when Dr. Fin starts the next warning phase.
+const stations={
+ addA:{x:-1.02,z:730},addB:{x:1.02,z:730},
+ mul:{x:-1.02,z:520},flip:{x:1.02,z:520}
+};
+const roles=Object.keys(stations);
+const PAD_GLOW_SECONDS=1, PAD_TEXT_FADE=.25, RECHARGE=3;
 const random=(a,b)=>a+Math.random()*(b-a);
-function locationForPad(role){
- const others=(s.pads||[]).filter(p=>p.role!==role),old=(s.pads||[]).find(p=>p.role===role);
- const bias={addA:-.78,addB:.78,mul:0}[role];
- let best={x:bias,z:680},bestScore=-1;
- for(let attempt=0;attempt<100;attempt++){
-  const x=clamp(bias+random(-.72,.72),-1.45,1.45),z=random(475,808);
-  const fromPlayer=Math.hypot(x-s.x,(z-s.z)/ARENA.unitZ);
-  const fromBoss=Math.hypot(x,(z-ARENA.bossZ)/ARENA.unitZ);
-  const fromOther=others.length?Math.min(...others.map(p=>Math.hypot(x-p.x,(z-p.z)/ARENA.unitZ))):3;
-  const fromOld=old?Math.hypot(x-old.x,(z-old.z)/ARENA.unitZ):3;
-  const score=Math.min(fromPlayer,fromBoss,fromOther,fromOld);
-  if(score>bestScore){bestScore=score;best={x,z};}
-  if(fromPlayer>.48&&fromBoss>.54&&fromOther>.70&&fromOld>.7)return {x,z};
- }
- return best;
-}
-const padDistance=(p)=>Math.hypot((p.x-s.x)/.23,(p.z-s.z)/(ARENA.unitZ*.23));
+const padDistance=p=>Math.hypot((p.x-s.x)/.23,(p.z-s.z)/(ARENA.unitZ*.23));
 function bossOperation(value,op){
  // Mathematical ceiling, including negative quotients: −7 ÷ 3 = −2.
  if(op.kind==='div')return Math.ceil(value/op.n);
@@ -64,20 +49,14 @@ function additive(delta){
 // Generate an operation once when its light appears. It stays unchanged
 // until used, even if a wave or incoming army changes the player's value.
 function makeOperation(role,value){
+ if(role==='flip')return {kind:'mul',n:-1,label:'×(−1)'};
  if(role==='mul'){
-  // The third light is division most of the time (88%); multiplication is rare.
-  // ×(−1) remains useful for changing sign; ×2 is very uncommon.
-  if(Math.random()<MULTIPLY_CHANCE){
-   const factor=Math.random()<.80?-1:2;
-   return {kind:'mul',n:factor,label:factor<0?'×(−1)':'×2'};
-  }
+  if(Math.abs(value)===1||Math.random()<.12)return {kind:'mul',n:2,label:'×2'};
   const choices=[2,3,4].filter(d=>d<=Math.abs(value));
   const divisor=choices.length?choices[Math.floor(Math.random()*choices.length)]:1;
   return {kind:'div',n:divisor,label:'÷'+divisor};
  }
  // Keep a positive and a negative additive, with modest values.
- // The same-sign choice is safe; the third light provides a second
- // safe choice when an opposite-signed addition would reach zero.
  const sign=role==='addA'?1:-1,mag=Math.abs(value);
  const amounts=[2,4,6,8].filter(n=>sign===Math.sign(value)||n<mag);
  const amount=amounts.length?amounts[Math.floor(Math.random()*amounts.length)]:Math.max(1,mag-1);
@@ -92,14 +71,9 @@ function options(value=s.value){
 function nextPad(role){
  const turn=s.padVisits[role]++;
  const operation=makeOperation(role,s.value);
- return {...locationForPad(role),role,id:`${role}-${turn}`,
+ return {...stations[role],role,id:`${role}-${turn}`,
   op:{kind:operation.kind,n:operation.n},label:operation.label,
-  active:true,readyAt:0,warnAt:0,bornAt:s.arenaClock};
-}
-function refreshPads(){
- s.pads=[];for(const role of roles)s.pads.push(nextPad(role));
- s.padReady=true;s.operationSpent=false;
- syncPads();
+  active:true,readyAt:s.arenaClock+PAD_GLOW_SECONDS+PAD_TEXT_FADE,bornAt:s.arenaClock};
 }
 function syncPads(){
  // Refresh only derived safety/result data. Never rewrite a live spot.
@@ -108,9 +82,20 @@ function syncPads(){
   pad.safe=!crossesZero(s.value,pad.op);
  }
 }
-function updatePads(){ /* All three operation lights stay available. */ }
+function updatePads(){
+ for(let i=0;i<s.pads.length;i++){
+  const pad=s.pads[i];
+  if(!pad.active && s.arenaClock>=pad.readyAt-PAD_GLOW_SECONDS-PAD_TEXT_FADE){
+   // The reveal is part of the three seconds. Keep this station's deadline.
+   const next=nextPad(pad.role);
+   next.readyAt=pad.readyAt;
+   next.bornAt=pad.readyAt-PAD_GLOW_SECONDS-PAD_TEXT_FADE;
+   s.pads[i]=next;
+  }
+ }
+}
 function note(text){$('notice').textContent=text;s.log.push(text);if(s.log.length>20)s.log.shift();}
-function reset(){last=0;schedule();paused=false;$('pause').textContent='Pause';s={mode:'battle',forward:330,camera:0,x:0,z:460,tx:0,tz:460,value:entryArmy,hp:100,visualHP:100,sign:1,nextSign:-1,phase:'warn',timer:2.2,round:0,padVisits:{addA:0,addB:0,mul:0},padReady:true,arenaClock:0,pads:[],pulses:[],padGhosts:[],log:[],flip:0,wave:null,hit:0,placeAnim:0,poseMix:0,end:false,contact:0,canceling:false,absorbing:false,visualArmy:Math.abs(entryArmy)};note('Boss checkpoint · Dr. Fin starts at +100.');beginPhase('warn');$('result').hidden=true;}
+function reset(){last=0;schedule();paused=false;$('pause').textContent='Pause';s={mode:'battle',forward:330,camera:0,x:0,z:460,tx:0,tz:460,value:entryArmy,hp:100,visualHP:100,sign:1,nextSign:-1,phase:'warn',timer:2.2,round:0,padVisits:{addA:0,addB:0,mul:0,flip:0},padReady:true,arenaClock:0,pads:[],pulses:[],padGhosts:[],log:[],flip:0,wave:null,hit:0,placeAnim:0,poseMix:0,end:false,contact:0,canceling:false,absorbing:false,visualArmy:Math.abs(entryArmy)};s.pads=roles.map(nextPad);syncPads();note('Boss checkpoint · Dr. Fin starts at +100.');beginPhase('warn');$('result').hidden=true;}
 function deploy(){
  s.placeAnim=.95;
  // Four independently moving armies enter from four separate parts of the
@@ -135,7 +120,7 @@ function deploy(){
 }
 function beginPhase(name){
  s.phase=name;s.nextSign=-s.sign;s.timer=({warn:1.9,wave:1.4,attack:3.0,open:5.8,recover:1.0})[name];
- if(name==='warn'){s.padGhosts=[];refreshPads();}
+
 
  const messages={warn:`SIGN WAVE INCOMING: Dr. Fin is turning ${s.nextSign>0?'positive':'negative'}. ×(−1) flips your army on contact.`,wave:'The sign wave is moving toward you — touching it multiplies your army by −1.',attack:'Four different armies enter from the arena edge: two blue and two red. Same signs add; opposite signs cancel.',open:'Dr. Fin is exposed. Opposite signs hurt him; matching signs heal him.',recover:'Recover and prepare for the next sign wave.'};note(messages[name]);}
 
@@ -158,7 +143,7 @@ function step(dt){if(paused||s.end)return;clock+=dt;s.arenaClock+=dt;s.placeAnim
  // Standing on an unrevealed glow will not trigger it when the text appears.
  const onAnyLight=s.pads.some(p=>padDistance(p)<1);
  const tile=s.pads.findIndex(p=>p.active&&
-  s.arenaClock-p.bornAt>=PAD_GLOW_SECONDS+PAD_TEXT_FADE&&padDistance(p)<1);
+  s.arenaClock>=p.readyAt&&padDistance(p)<1);
  if(!onAnyLight)s.padReady=true;
  else if(tile<0)s.padReady=false;
  if(s.padReady&&tile>=0){
@@ -173,13 +158,12 @@ function step(dt){if(paused||s.end)return;clock+=dt;s.arenaClock+=dt;s.placeAnim
   }
   s.value=result;
   if(!s.value){stop(false);return;}
-  // Spend this cycle's ONE operation choice. No instant respawn,
-  // so repeated stepping on spots cannot inflate the army.
-  for(const spot of s.pads)s.padGhosts.push({...spot,expires:s.arenaClock+.52});
-  s.pads=[];s.operationSpent=true;
+  s.padGhosts.push({...pad,expires:s.arenaClock+.52});
+  pad.active=false;
+  pad.readyAt=s.arenaClock+RECHARGE;
   const expression=pad.op.kind==='div'&&old%pad.op.n!==0
    ?`⌈${signed(old)} ${pad.label}⌉`:`${signed(old)} ${pad.label}`;
-  note(`${expression} = ${signed(s.value)}. Operations return with the next sign-wave warning.`);
+  note(`${expression} = ${signed(s.value)}. This light recharges in 3 seconds.`);
  }
 
 
@@ -321,12 +305,17 @@ function architecture(){
 function draw(){
  architecture();
  // The operations are glowing words *on* the stone floor, not floating
- // labels or physical button discs. Spots fade out, then respawn elsewhere.
+ // labels or physical button discs. Only the collected light fades.
  if(s.mode!=='approach')for(const pad of [...s.padGhosts,...s.pads]){
   const ghost=pad.expires!==undefined;
   const age=s.arenaClock-pad.bornAt;
   const forming=!ghost&&pad.active&&age<PAD_GLOW_SECONDS;
-  if(!ghost&&!pad.active)continue;
+  if(!ghost&&!pad.active){
+   const q=project(pad.x,pad.z);
+   g.save();g.font='bold 17px system-ui';g.textAlign='center';g.fillStyle='#263e4b';
+   g.fillText((pad.role==='flip'?'×(−1)  ':'')+Math.ceil(pad.readyAt-s.arenaClock)+'s',q.x,q.y);
+   g.restore();continue;
+  }
   const p=project(pad.x,pad.z),rx=half*.225*p.sc,ry=rx*.50;
   // The sign of the *operation* determines the light color.
   const negative=/[−-]/.test(pad.label);
