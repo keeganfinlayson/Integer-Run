@@ -1,8 +1,25 @@
 (()=>{'use strict';
-const c=document.querySelector('canvas'),g=c.getContext('2d'),$=id=>document.getElementById(id),sprite=new Image();const assetRoot='assets/';sprite.src=assetRoot+'dr-fin-poses.webp';const stone=new Image();stone.src=assetRoot+'mossy-stone.webp';const forest=new Image();forest.src=assetRoot+'forest-chasm.webp';const creatures=BlobArt.creatures(),keys=new Set();let s,W,H,half,near,horizon,clock=0,last=0,paused=false,drag=false,held={x:0,z:0};
+const c=document.querySelector('canvas');let g=c.getContext('2d');const $=id=>document.getElementById(id),sprite=new Image();const assetRoot='assets/';sprite.src=assetRoot+'dr-fin-poses.webp';const creatures=BlobArt.creatures(),keys=new Set();let s,W,H,half,near,horizon,clock=0,last=0,paused=false,drag=false,held={x:0,z:0};
 const params=new URLSearchParams(location.search),entry=Number(params.get('army')),entryArmy=Number.isSafeInteger(entry)&&entry!==0&&Math.abs(entry)<=1000000?entry:12;
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n)),signed=BlobMath.signed;
-function resize(){const r=c.getBoundingClientRect();W=r.width;H=r.height;const d=Math.min(devicePixelRatio||1,1.5);c.width=W*d;c.height=H*d;g.setTransform(d,0,0,d,0,0);half=Math.min(W*.26,H*.7);near=H*.86;horizon=H*.20;}addEventListener('resize',resize);resize();
+// One pending frame at most. Idle canvases wake on state changes or resize.
+let pending=false;
+function schedule(){
+ if(!pending){pending=true;requestAnimationFrame(frame);}
+}
+const widths=new Map();
+function textWidth(text){
+ const key=g.font+'|'+text;
+ if(!widths.has(key)){
+  if(widths.size>=256)widths.clear();
+  widths.set(key,g.measureText(text).width);
+ }
+ return widths.get(key);
+}
+const layer=document.createElement('canvas');
+let cached=false,previousCamera,previousForward;
+sprite.onload=schedule;
+function resize(){cached=false;previousCamera=undefined;widths.clear();schedule();const r=c.getBoundingClientRect();W=r.width;H=r.height;const d=Math.min(devicePixelRatio||1,1.5);c.width=W*d;c.height=H*d;g.setTransform(d,0,0,d,0,0);half=Math.min(W*.26,H*.7);near=H*.86;horizon=H*.20;}addEventListener('resize',resize);resize();
 function project(x,z){const d=z-s.forward,sc=1/(1+Math.max(-130,d)/510),far=1/(1+1100/510);return {x:W/2+(x-s.camera)*half*sc,y:horizon+(near-horizon)*(sc-far)/(1-far),sc};}
 // Two additive lights and one multiplication light. All positions are
 // independent spots on the stone, selected afresh around the arena.
@@ -93,7 +110,7 @@ function syncPads(){
 }
 function updatePads(){ /* All three operation lights stay available. */ }
 function note(text){$('notice').textContent=text;s.log.push(text);if(s.log.length>20)s.log.shift();}
-function reset(){paused=false;$('pause').textContent='Pause';s={mode:'battle',forward:330,camera:0,x:0,z:460,tx:0,tz:460,value:entryArmy,hp:100,visualHP:100,sign:1,nextSign:-1,phase:'warn',timer:2.2,round:0,padVisits:{addA:0,addB:0,mul:0},padReady:true,arenaClock:0,pads:[],pulses:[],padGhosts:[],log:[],flip:0,wave:null,hit:0,placeAnim:0,poseMix:0,end:false,contact:0,canceling:false,absorbing:false,visualArmy:Math.abs(entryArmy)};note('Boss checkpoint · Dr. Fin starts at +100.');beginPhase('warn');$('result').hidden=true;}
+function reset(){last=0;schedule();paused=false;$('pause').textContent='Pause';s={mode:'battle',forward:330,camera:0,x:0,z:460,tx:0,tz:460,value:entryArmy,hp:100,visualHP:100,sign:1,nextSign:-1,phase:'warn',timer:2.2,round:0,padVisits:{addA:0,addB:0,mul:0},padReady:true,arenaClock:0,pads:[],pulses:[],padGhosts:[],log:[],flip:0,wave:null,hit:0,placeAnim:0,poseMix:0,end:false,contact:0,canceling:false,absorbing:false,visualArmy:Math.abs(entryArmy)};note('Boss checkpoint · Dr. Fin starts at +100.');beginPhase('warn');$('result').hidden=true;}
 function deploy(){
  s.placeAnim=.95;
  // Four independently moving armies enter from four separate parts of the
@@ -160,7 +177,9 @@ function step(dt){if(paused||s.end)return;clock+=dt;s.arenaClock+=dt;s.placeAnim
   // so repeated stepping on spots cannot inflate the army.
   for(const spot of s.pads)s.padGhosts.push({...spot,expires:s.arenaClock+.52});
   s.pads=[];s.operationSpent=true;
-  note(`${signed(old)} ${pad.label} = ${signed(s.value)}. Operations return with the next sign-wave warning.`);
+  const expression=pad.op.kind==='div'&&old%pad.op.n!==0
+   ?`⌈${signed(old)} ${pad.label}⌉`:`${signed(old)} ${pad.label}`;
+  note(`${expression} = ${signed(s.value)}. Operations return with the next sign-wave warning.`);
  }
 
 
@@ -209,14 +228,15 @@ function step(dt){if(paused||s.end)return;clock+=dt;s.arenaClock+=dt;s.placeAnim
   if(p.z<ARENA.nearZ+14||p.z>ARENA.farZ-14){p.z=clamp(p.z,ARENA.nearZ+14,ARENA.farZ-14);p.vz=-p.vz*.88;}
   if(Math.hypot(p.x-s.x,(p.z-s.z)/ARENA.unitZ)<.22&&p.life>0){
    const old=s.value;s.value=pulseResult(old,p.value);
-   note(`${signed(old)} + (${signed(p.value)}) = ${signed(s.value)} ${old*p.value>0?'· absorbed':'· canceled'}`);
-   p.life=0;if(!s.value){stop(false,'Zero crossed while meeting an opposing swarm.');return;}
+   const sum=`${signed(old)} + (${signed(p.value)}) = ${signed(old+p.value)}`;
+   note(`${sum} ${old*p.value>0?'· absorbed':'· canceled'}`);
+   p.life=0;if(!s.value){stop(false,`${sum} · Your army was exhausted.`);return;}
   }
  }
  s.pulses=s.pulses.filter(p=>p.life>0);syncPads();
 }
 function poly(points,color){g.fillStyle=color;g.beginPath();points.forEach((p,i)=>i?g.lineTo(p.x,p.y):g.moveTo(p.x,p.y));g.closePath();g.fill();}
-function label(x,y,text,color,size=15){g.font=`800 ${size}px system-ui`;const w=g.measureText(text).width+14;g.fillStyle=color;g.beginPath();g.roundRect(x-w/2,y-size*.7,w,size+10,6);g.fill();g.fillStyle='#fff';g.textAlign='center';g.fillText(text,x,y+4);}
+function label(x,y,text,color,size=15){g.font=`800 ${size}px system-ui`;const w=textWidth(text)+14;g.fillStyle=color;g.beginPath();g.roundRect(x-w/2,y-size*.7,w,size+10,6);g.fill();g.fillStyle='#fff';g.textAlign='center';g.fillText(text,x,y+4);}
 function line(points,color,width=1){g.strokeStyle=color;g.lineWidth=width;g.beginPath();points.forEach((p,i)=>i?g.lineTo(p.x,p.y):g.moveTo(p.x,p.y));g.stroke();}
 // Fixed distant scenery; only world geometry uses the traveling projection.
 function scenery(){
@@ -243,7 +263,7 @@ function masonryFace(points,tint=0){
  if(tint){g.save();g.globalAlpha=Math.min(.26,tint);poly(points,'#415c52');g.restore();}
 }
 function pier(x,z,width,depth){const q=project(x,z),w=width*q.sc,h=depth*q.sc,off=w*.42;
- for(let y=0;y<h;y+=22*q.sc){const dh=Math.min(22*q.sc,h-y),t=y/h,flare=1+t*.16;
+ for(let y=0;y<h;y+=22*q.sc){if(q.y+y-4*q.sc>H+2)break;const dh=Math.min(22*q.sc,h-y),t=y/h,flare=1+t*.16;
  const a={x:q.x-w*flare,y:q.y+y},b={x:q.x+w*.3*flare,y:q.y+y},c={x:b.x,y:b.y+dh},d={x:a.x,y:a.y+dh};
  masonryFace([a,b,c,d],.22+t*.20);masonryFace([b,{x:b.x+off,y:b.y-4*q.sc},{x:c.x+off,y:c.y-4*q.sc},c],.45+t*.15);
  line([d,c],'#3e493b66',.8);}
@@ -269,7 +289,7 @@ function arenaWalls(){
   wallSegment(x,edge,stop,edge,0,edge===ARENA.nearZ);
  }
 }
-function draw(){scenery();supports();
+function drawArchitecture(){scenery();supports();
  const path=[project(-.45,-150),project(.45,-150),project(.45,1500),project(-.45,1500)];poly(path.map(p=>({x:p.x,y:p.y+18*p.sc})),'#514b43');poly(path,'#b5a07a');paving(path,Math.max(-150,s.forward-140),s.forward+1400);
  bridgeWalls();
  const corners=[project(-ARENA.halfW,ARENA.farZ),project(ARENA.halfW,ARENA.farZ),
@@ -278,6 +298,28 @@ function draw(){scenery();supports();
  poly(corners,'#99a39d');paving(corners,ARENA.nearZ,ARENA.farZ,true);
  line([...corners,corners[0]],'#bec7bb',Math.max(1.2,2*corners[2].sc));
  arenaWalls();
+}
+// Only cache identical projections. Never resample or round a moving camera.
+function architecture(){
+ if(s.camera!==previousCamera || s.forward!==previousForward){
+  previousCamera=s.camera;previousForward=s.forward;cached=false;
+  drawArchitecture();
+  return;
+ }
+ if(!cached){
+  layer.width=c.width;layer.height=c.height;
+  const screen=g;
+  try{
+   g=layer.getContext('2d');
+   g.setTransform(screen.getTransform());
+   drawArchitecture();
+   cached=true;
+  }finally{g=screen;}
+ }
+ g.save();g.resetTransform();g.drawImage(layer,0,0);g.restore();
+}
+function draw(){
+ architecture();
  // The operations are glowing words *on* the stone floor, not floating
  // labels or physical button discs. Spots fade out, then respawn elsewhere.
  if(s.mode!=='approach')for(const pad of [...s.padGhosts,...s.pads]){
@@ -302,7 +344,7 @@ function draw(){scenery();supports();
   const fontPx=Math.max(38,54*p.sc);
   g.save();g.translate(p.x,p.y);g.scale(1,.61);
   g.font=`italic 900 ${fontPx}px system-ui`;
-  const radiusX=Math.max(rx,g.measureText(pad.label).width*.61);
+  const radiusX=Math.max(rx,textWidth(pad.label)*.61);
   // Keep the light vivid at the edges without whitening the center
   // enough to hide the letters.
   g.globalCompositeOperation='screen';
@@ -393,16 +435,18 @@ function draw(){scenery();supports();
  for(let i=0;i<n;i++){const a=i*2.4,d=Math.sqrt((i+.5)/n)*spread,x=player.x+Math.cos(a)*d,y=player.y+Math.sin(a)*d*.45;g.drawImage(creatures[s.value<0?-1:1][i%4],x-r,y-r*2+Math.sin(clock*7+i)*r*.15,r*2,r*2);}
  if(s.canceling||s.absorbing){const mid={x:(player.x+boss.x)/2,y:(player.y+boss.y)/2};line([{x:mid.x-W*.06,y:mid.y},{x:mid.x+W*.06,y:mid.y}],'#f1fbff',5);for(let i=0;i<8;i++){g.fillStyle=i%2?'#8de7ff':'#ffa1b6';g.beginPath();g.arc(mid.x+Math.sin(i*9+clock*8)*W*.05,mid.y-i%3*4,2,0,7);g.fill();}}
  label(player.x,player.y+spread*.5+23,signed(s.value),s.value>0?'#147bbb':'#c33953',18);
- $('phase').textContent=s.mode==='approach'?'Approaching arena':s.mode==='exit'?'Boss defeated':paused?'Paused':({warn:'SIGN WAVE INCOMING',wave:'×(−1) WAVE',attack:'FOUR EDGE SWARMS',open:'BOSS EXPOSED',recover:'RECOVERY'})[s.phase];
- $('health').textContent=`Dr. Fin · ${s.hp}`;
+ const phase=s.mode==='approach'?'Approaching arena':s.mode==='exit'?'Boss defeated':paused?'Paused':({warn:'SIGN WAVE INCOMING',wave:'×(−1) WAVE',attack:'FOUR EDGE SWARMS',open:'BOSS EXPOSED',recover:'RECOVERY'})[s.phase];
+ const health=`Dr. Fin · ${s.hp}`;
+ if($('phase').textContent!==phase)$('phase').textContent=phase;
+ if($('health').textContent!==health)$('health').textContent=health;
 }
-function frame(t){const dt=Math.min(.05,last?(t-last)/1000:0);last=t;step(dt);draw();requestAnimationFrame(frame);}function pointer(e){const r=c.getBoundingClientRect(),px=e.clientX-r.left,py=e.clientY-r.top,far=1/(1+1100/510),sc=clamp(far+(py-horizon)*(1-far)/(near-horizon),.4,1.2);s.tx=(px-W/2)/(half*sc)+s.camera;s.tz=clamp(s.forward+510*(1/sc-1),ARENA.nearZ+14,ARENA.farZ-18);s.tx=clamp(s.tx,-ARENA.halfW+.12,ARENA.halfW-.12);}
+function frame(t){pending=false;const dt=Math.min(.05,last?(t-last)/1000:0);last=t;step(dt);draw();if(!paused&&!s.end)schedule();}function pointer(e){const r=c.getBoundingClientRect(),px=e.clientX-r.left,py=e.clientY-r.top,far=1/(1+1100/510),sc=clamp(far+(py-horizon)*(1-far)/(near-horizon),.4,1.2);s.tx=(px-W/2)/(half*sc)+s.camera;s.tz=clamp(s.forward+510*(1/sc-1),ARENA.nearZ+14,ARENA.farZ-18);s.tx=clamp(s.tx,-ARENA.halfW+.12,ARENA.halfW-.12);}
 c.onpointerdown=e=>{drag=true;c.setPointerCapture(e.pointerId);pointer(e);};c.onpointermove=e=>{if(drag)pointer(e);};c.onpointerup=c.onpointercancel=()=>drag=false;
-function pause(){paused=!paused;$('pause').textContent=paused?'Resume':'Pause';} $('pause').onclick=pause;$('restart').onclick=$('retry').onclick=reset;
-$('help').onclick=()=>{paused=true;$('pause').textContent='Resume';$('helpDialog').showModal();};$('closeHelp').onclick=()=>{$('helpDialog').close();};$('start').onclick=()=>{$('intro').close();reset();};
+function pause(){last=0;schedule();paused=!paused;$('pause').textContent=paused?'Resume':'Pause';} $('pause').onclick=pause;$('restart').onclick=$('retry').onclick=reset;
+$('help').onclick=()=>{schedule();paused=true;$('pause').textContent='Resume';$('helpDialog').showModal();};$('closeHelp').onclick=()=>{$('helpDialog').close();};$('start').onclick=()=>{$('intro').close();reset();};
 $('full').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else if(document.documentElement.requestFullscreen)await document.documentElement.requestFullscreen();else note('Use Safari’s Add to Home Screen for a full-screen view.');}catch(e){note('Fullscreen is unavailable in this browser.');}};
 for(const button of document.querySelectorAll('[data-x]')){button.onpointerdown=e=>{e.preventDefault();held={x:+button.dataset.x,z:+button.dataset.z};button.setPointerCapture(e.pointerId);};button.onpointerup=button.onpointercancel=()=>held={x:0,z:0};}
-addEventListener('keydown',e=>{if(document.querySelector('dialog[open]'))return;const key=e.key.length===1?e.key.toLowerCase():e.key;if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(key))e.preventDefault();if(key===' '&&!e.repeat)pause();if(key==='r'&&!e.repeat)reset();keys.add(key);});addEventListener('keyup',e=>keys.delete(e.key.length===1?e.key.toLowerCase():e.key));addEventListener('blur',()=>{keys.clear();held={x:0,z:0};if(!s.end){paused=true;$('pause').textContent='Resume';}});
+addEventListener('keydown',e=>{if(document.querySelector('dialog[open]'))return;const key=e.key.length===1?e.key.toLowerCase():e.key;if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(key))e.preventDefault();if(key===' '&&!e.repeat)pause();if(key==='r'&&!e.repeat)reset();keys.add(key);});addEventListener('keyup',e=>keys.delete(e.key.length===1?e.key.toLowerCase():e.key));addEventListener('blur',()=>{keys.clear();held={x:0,z:0};if(!s.end){schedule();paused=true;$('pause').textContent='Resume';}});
 $('menu').onclick=()=>{if(params.has('embedded'))parent.postMessage({type:'integer-boss-menu'},location.origin);else location.href='../';};
-window.BossLab={arena:ARENA,snapshot:()=>JSON.parse(JSON.stringify(s)),project:(x,z)=>project(x,z),options,crossesZero,pulseResult,draw,test:(patch)=>Object.assign(s,patch),step};reset();if(params.has('embedded')||params.has('autostart')){$('intro').close();}else paused=true;requestAnimationFrame(frame);
+window.BossLab={arena:ARENA,snapshot:()=>JSON.parse(JSON.stringify(s)),project:(x,z)=>project(x,z),options,crossesZero,pulseResult,draw,test:(patch)=>Object.assign(s,patch),step};reset();if(params.has('embedded')||params.has('autostart')){$('intro').close();}else paused=true;
 })();
