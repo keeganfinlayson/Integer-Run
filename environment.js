@@ -1,12 +1,12 @@
 /* Integer Runner 2.0 — intentionally quiet, world-anchored landscape. */
 (()=>{'use strict';
-let backdrop=null, cachedW=0,cachedH=0;
+let lastTheme=-1,backdrop=null, cachedW=0,cachedH=0;
 const TAU=Math.PI*2;
 function polygon(g,points,fill){g.beginPath();points.forEach((p,i)=>i?g.lineTo(p.x,p.y):g.moveTo(p.x,p.y));g.closePath();g.fillStyle=fill;g.fill();}
-function background(W,H){
- if(backdrop&&cachedW===W&&cachedH===H)return backdrop;
+function background(W,H,theme=0){
+ if(lastTheme===theme&&backdrop&&cachedW===W&&cachedH===H)return backdrop;
  const cv=document.createElement('canvas');cv.width=Math.ceil(W);cv.height=Math.ceil(H);
- const g=cv.getContext('2d');cachedW=W;cachedH=H;backdrop=cv;
+ const g=cv.getContext('2d');cachedW=W;cachedH=H;backdrop=cv;lastTheme=theme;
  let grad=g.createLinearGradient(0,0,0,H);
  grad.addColorStop(0,'#b6cacf');grad.addColorStop(.31,'#9eb8bd');grad.addColorStop(.67,'#789da3');grad.addColorStop(1,'#9ab6b9');
  g.fillStyle=grad;g.fillRect(0,0,W,H);
@@ -29,6 +29,32 @@ function background(W,H){
  horizonMist.addColorStop(.45,'rgba(198,221,220,.35)');
  horizonMist.addColorStop(1,'rgba(194,219,218,0)');
  g.fillStyle=horizonMist;g.fillRect(0,H*.17,W,H*.25);
+ // Each skyline is painted only on level changes and resize.
+ if(theme){
+  const tint=['','#feb34e66','#54479c88','#5ae4cc44','#ea754f66','#8aace591','#252747aa'][theme];
+  g.fillStyle=tint;g.fillRect(0,0,W,H);
+  g.fillStyle='#fff2caab';g.beginPath();
+  g.arc(W*(theme%2?.34:.65),H*.164,H*.048,0,TAU);g.fill();
+  if(theme===2||theme===6){
+   g.fillStyle='#e5faff99';
+   for(let i=0;i<80;i++)g.fillRect((i*.618%1)*W,(i*i*.137%1)*H*.21,2,2);
+  }
+  if(theme===5){
+   for(let j=0;j<2;j++){
+    const x=W*(.23+j*.54),y=H*(.10+j*.03);
+    polygon(g,[{x:x-W*.15,y:H*.27},{x,y},{x:x+W*.15,y:H*.27}],'#586c8e99');
+    polygon(g,[{x:x-W*.045,y:y+H*.051},{x,y},{x:x+W*.045,y:y+H*.051},{x:x+W*.012,y:y+H*.038},{x,y:y+H*.061}],'#edfcffcc');
+   }
+  }
+  if(theme===4||theme===6){
+   for(let n=0;n<14;n++){
+    const x=(.25+n*.037)*W,y=H*(.175+.052*Math.sin(14*n));
+    g.fillStyle='#3d3e5c99';g.fillRect(x,y,.031*W,.15*H);
+    for(let j=0;j<3;j++)g.fillRect(x+j*W*.012,y-H*.014,W*.007,H*.014);
+    g.fillStyle='#ffda98';g.fillRect(x+W*.013,y+H*.018,.004*W,.012*H);
+   }
+  }
+ }
  // Four huge soft cliff forms; no leaves drawn at individual-leaf scale.
  for(let layer=0;layer<3;layer++)for(let side of [-1,1]){
   const e=side<0?0:W,dir=side<0?1:-1,extent=W*(.32-layer*.056),top=H*(.13+layer*.095);
@@ -63,10 +89,16 @@ function background(W,H){
   const x=side<0?W*(.028+i*.025):W*(.972-i*.025),y=H*(.19+i*.07);
   g.beginPath();g.moveTo(x,y);g.bezierCurveTo(x+side*W*.007,y+H*.10,x-side*W*.012,y+H*.16,x,y+H*.21);g.stroke();
  }
+ if(theme===3){
+  for(const side of [.08,.855])for(let i=0;i<18;i++){
+   g.fillStyle=i%3?'#c6fbff50':'#e7ffff96';
+   g.fillRect(W*(side+i*.003),H*(.27+.018*Math.cos(i)),W*.003,H*(.48+.11*Math.sin(i)));
+  }
+ }
  return cv;
 }
-function draw(g,{W,H,project,position=0,pair=null}){
- g.drawImage(background(W,H),0,0,W,H);
+function draw(g,{W,H,project,position=0,pair=null,theme=0}){
+ g.drawImage(background(W,H,theme),0,0,W,H);
  const near=position-155,far=position+1640,strip=72;
  // Far bridge, railings and supports dissolve into the same valley mist.
  const distanceOpacity=z=>Math.max(0,Math.min(1,(1630-(z-position))/650));
@@ -159,5 +191,5 @@ function draw(g,{W,H,project,position=0,pair=null}){
  }
 
 }
-window.RunEnvironment={draw,background:(g,W,H)=>g.drawImage(background(W,H),0,0,W,H)};
+window.RunEnvironment={draw,background:(g,W,H,theme=0)=>g.drawImage(background(W,H,theme),0,0,W,H)};
 })();

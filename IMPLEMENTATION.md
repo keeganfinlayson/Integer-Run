@@ -1,0 +1,50 @@
+# Integer Runner 2.1 • Chromebook implementation plan
+
+Target a school laptop at 1366 × 768 and 1280 × 720 with integrated graphics. Prefer 60 frames per second and budget 33 ms per frame for a playable 30. Measure frame intervals as well as script work. A desktop Chromium run is a proxy. Verify on school hardware before claiming a device result.
+
+## Delivery order and acceptance checks
+
+1. Protect rendering. Keep Canvas 2D, the current art, resolution, sprite budgets, stationary arena cache and sleeping runner. Reuse bounded particle slots. Schedule audio only after user input. Keep the sound preference off initially. No external game libraries, accounts, mobile controls or vibration.
+2. Build the feedback loop. Use fast expanding sparks and ascending tones for collection, converging particles and descending tones for cancellation, and a distinct last-unit cue. Keep the exact signed result separate from survival. Give attacks a visible direction and change Dr. Fin's reactions as his health falls.
+3. Develop combat. Keep the center clear, ×(−1) at near right and independent three-second recharges. Use Shift for a short directional dash with a three-second cooldown and normal collision checks. Telegraph patterns, add wave shelter, scale the professor from 30 through 150 units, and retain a direct 100-unit practice fight. Permit exact mutual cancellation as a special finish. Check ties, sign flips, waves and retreat.
+4. Develop seven adventure courses. Preserve the original opening courses. Make the last fork meaningful, especially +32 in Twilight Rush. Use seeded variation, optional small pickup groups and solver checks. Reject variants without viable openings or a choice of finishing moves. Keep retries reproducible. Never require a random pickup for a verified winning route.
+5. Add quick retries, local records, three independent goals per course and appearance unlocks. Keep red and blue meanings fixed. No network leaderboard. Local storage failure must leave play available.
+6. Connect Adventure, Endless Run, Boss Rush and Survival. Endless chains verified tracks at increasing speed. Rush chains the seven fights with a checkpoint. Survival ramps incoming pressure and tracks time. Keep menus keyboard accessible, transfer focus on arena entry, pause on blur and return focus after exit.
+7. Verify before publishing. Exercise generated levels and winning paths, keyboard and mouse, menus, win/loss, stored progress and pause/resume. Test the arena while moving and during peak activity. Compare with 2.0.5 in the same environment. Inspect laptop-sized screenshots for occluded numbers. Commit together on the game repository.
+
+## Classroom validation
+
+Try short first sessions with sound off. Watch whether players can describe their last loss, find a second route and choose when to retreat. Tune first-hit time and first-boss completion from play observations. Avoid time-limited rewards and penalties for leaving.
+
+## Release design
+
+| Course | Dr. Fin | New pressure or opportunity |
+|---|---:|---|
+| Riverstone Run | 30 | Two predictable groups, no wave, generous starting reinforcements |
+| Amber Crossing | 40 | Two groups with varying values, predictable first side |
+| Twilight Rush | 50 | Four groups, sign wave and a +32 alternative to division |
+| Echo Falls | 65 | Gold shelters and a fork before the positive gate |
+| Copper Ridge | 80 | Pursuit and a more urgent late fight |
+| Split Summit | 100 | A line of advancing groups |
+| Fin’s Citadel | 150 | Intercept reinforcements before they reach the professor |
+
+The attack set expands cumulatively. Phase changes depend on the round and remaining health. A short fight may end before every formation appears. Adventure awards a completion star, a star for keeping the boss from regaining health and a star for a fight of at most 40 seconds. Each earned star persists. New trail colors unlock at 1, 4 and 9 stars. Progress belongs to the current browser profile on this site. School policies may clear it.
+
+### Engine
+
+The runner uses a fixed 60 Hz simulation and the boss caps large steps. The runner sleeps during the iframe fight. The arena redraws its architecture during camera movement, then reuses the last stationary projection. Lighting caches include full-density gradient and text layers keyed by station depth and operation. They are cleared on resize. Ring motion, fading, creature movement and pose blending stay live. Particle storage is limited to 48 slots. The background paints its skyline once per course and size.
+
+### Verification
+
+Run `python tests/check_arcade.py` with Python Playwright and Chromium installed. Set `CHROMIUM` to an alternate browser executable if needed. The suite intercepts requests to use local game files and blocks remote analytics. It replays all solver wins for seven courses, three seeds and three speeds, then checks shelter, sign flip, cooldown, center lane, healing, exact cancellation, keyboard dash, retries and Boss Rush transitions. Some combat states are arranged directly to isolate rules.
+
+| Chromium test at 1366 × 768 | Mean frame interval | 95th percentile |
+|---|---:|---:|
+| 2.0.5 bridge | 17.03 ms | 16.8 ms |
+| 2.1.0 bridge | 16.76 ms | 16.8 ms |
+| 2.0.5 moving arena | 43.78 ms | 66.6 ms |
+| 2.1.0 moving arena | 16.94 ms | 16.8 ms |
+
+These are short headless measurements, with a 0.5 s warm-up and 6.2 s sample in each scene. The arena workload steered the camera laterally while keeping an army of 40. The bridge sample covers the opening segment. Timings vary across machines and runs. They do not represent guaranteed device performance.
+
+In a separate movement test, a scripted player starting at −2 completed each boss on at least one of 50 seeds. A player that collects matching groups and holds reserves won 33, 13, 30, 28, 21, 23 and 12 times respectively. These results test reachability with one strategy. The difference between battles two and three merits classroom observation.
