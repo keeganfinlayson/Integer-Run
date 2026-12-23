@@ -58,6 +58,16 @@ T({phase:'open',timer:4,value:8,x:0,z:810,tx:0,tz:810,sign:1,hp:10});run(13);a(S
 T({phase:'open',timer:4,value:-12});run(75);a(S().mode==='exit'&&S().value===0,'perfect');
 return 'mechanics passed'
 }"""))
+# Early warning values must be the actual signed quantities arriving.
+for level in range(7):
+ page.goto(url+f'boss.html?mode=adventure&autostart=1&level={level}&army=2')
+ assert page.evaluate("""()=>{
+ const B=BossLab,preview=B.snapshot().attackPlan.map(p=>p.value).sort((a,b)=>a-b);
+ for(let i=0;i<350&&!B.snapshot().pulses.length;i++)B.step(1/60);
+ const actual=B.snapshot().pulses.map(p=>p.value).sort((a,b)=>a-b);
+ return JSON.stringify(preview)===JSON.stringify(actual);
+ }"""), level
+print('Signed attack previews passed')
 page.close()
 # Exercise the actual iframe, focus transfer, dash, results and checkpoints.
 # Set up end states so this check does not depend on combat skill.
@@ -101,6 +111,7 @@ for n in [30,40,50,65,80,100,150]:
  win(f)
 page.wait_for_selector('#result:visible',timeout=2500)
 print(page.inner_text('#result'))
+assert page.evaluate("Arcade.profile.records.rushCleared===7 && Arcade.profile.records.rushTotal>Arcade.profile.records.rush6")
 page.click('#chooseLevel')
 start('endless')
 print(page.inner_text('#levelHud'))

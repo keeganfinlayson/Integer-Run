@@ -37,19 +37,19 @@ function project(x,d){const sc=1/(1+Math.max(-160,d)/510),far=1/(1+1670/510);ret
 function round(x,y,w,h,r){ctx.beginPath();ctx.roundRect(x,y,w,h,r);}
 function tag(x,y,text,color='#245d69',size=16){ctx.font=`800 ${size}px system-ui`;const width=textWidth(text)+18,height=size+13;ctx.fillStyle='#17364820';round(x-width/2,y-height/2+3,width,height,7);ctx.fill();ctx.fillStyle=color;round(x-width/2,y-height/2,width,height,7);ctx.fill();ctx.strokeStyle='#ffffffdd';ctx.lineWidth=1.5;ctx.stroke();ctx.fillStyle='white';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(text,x,y);}
 function message(text){ui.notice.textContent=text;}
-let gameMode='adventure',lap=0,firstSeed=1,entryLevel=0,peak=0;
+let gameMode='adventure',lap=0,firstSeed=1,entryLevel=0,peak=0,rushTime=0;
 const stats=Arcade.profile;
 const isCourse=()=>gameMode==='adventure'||gameMode==='endless';
 function rememberPeak(){
  if(isCourse()&&s.mode==="running")peak=Math.max(peak,Math.abs(s.value));
 }
 const checkpointKey='integer-runner-v2-boss-checkpoint';let bossFrame=null;
-function bossURL(){const url=new URL('boss.html',location.href);url.searchParams.set('v','2.1.0');return url;}
+function bossURL(){const url=new URL('boss.html',location.href);url.searchParams.set('v','2.1.1');return url;}
 function saveCheckpoint(cp){try{localStorage.setItem(checkpointKey,JSON.stringify(cp));}catch(e){}}
 function readCheckpoint(){try{const cp=JSON.parse(localStorage.getItem(checkpointKey));return cp&&Number.isSafeInteger(cp.value)&&cp.value!==0&&Math.abs(cp.value)<=1000000?cp:null;}catch(e){return null;}}
 function launchBoss(value,only=false){
  peak=Math.max(peak,Math.abs(value));
- const cp={value,only,level:selectedLevel,difficulty,seed:runSeed,mode:gameMode,peak};
+ const cp={value,only,level:selectedLevel,difficulty,seed:runSeed,mode:gameMode,peak,rushTime};
  Arcade.record('peak',peak);
  if(gameMode==='adventure'||gameMode==='rush')saveCheckpoint(cp);s.mode='boss';keys.clear();held=0;
  const url=bossURL();url.searchParams.set('army',value);url.searchParams.set('embedded','1');
@@ -70,10 +70,13 @@ addEventListener('message',e=>{if(!bossFrame||e.source!==bossFrame.contentWindow
  if(gameMode==='adventure'){
   stats.stars[selectedLevel]=(stats.stars[selectedLevel]||0)|badge;Arcade.save();
  }
- if(gameMode==='rush'&&selectedLevel<6){selectedLevel++;launchBoss(12,true);return;}
+ if(gameMode==='rush'){
+  rushTime+=seconds;Arcade.record('rushCleared',selectedLevel+1);
+  if(selectedLevel<6){selectedLevel++;launchBoss(12,true);return;}
+ }
  const rating=gameMode==='adventure'?showStars(badge)+'  ·  ':'';
  stop(gameMode==='rush'?'Boss Rush complete!':value===0?'Perfect cancellation!':'Dr. Fin defeated!',
-  rating+signed(value)+' remaining · Fight '+seconds.toFixed(1)+' s · Best '+best.toFixed(1)+' s'+(gameMode==='adventure'?' · '+(healed?'Fed Dr. Fin':'No healing'):' '),true);
+  gameMode==='rush'?'Seven bosses cleared · Successful fight time '+rushTime.toFixed(1)+' s · Best '+Arcade.record('rushTotal',rushTime,true).toFixed(1)+' s':rating+signed(value)+' remaining · Fight '+seconds.toFixed(1)+' s · Best '+best.toFixed(1)+' s'+(gameMode==='adventure'?' · '+(healed?'Fed Dr. Fin':'No healing'):' '),true);
 });
  
 function reset(start=false){
@@ -460,7 +463,7 @@ function loadTrack(index,seed){
  reset(true);
 }
 function newRun(index,pace,seed){
- peak=0;lap=0;firstSeed=seed;entryLevel=index;difficulty=pace;
+ peak=0;lap=0;rushTime=0;firstSeed=seed;entryLevel=index;difficulty=pace;
  loadTrack(index,seed);
  if(!isCourse())launchBoss(12,true);
 }
@@ -472,12 +475,12 @@ function describe(){
  $('brief').textContent={
   adventure:`Steer with ← → or A/D. Reach the gate with 1–4 blobs. Dr. Fin starts at +${Arcade.health[i]}. Stars for victory, no healing and a fight within 40 s.`,
   endless:'Clear as many bridges as possible. Each new bridge resets your army and increases the pace up to the speed limit.',
-  rush:'Defeat seven versions of Dr. Fin. Start each fight with +12. Retry from your current boss.',
+  rush:'Defeat seven versions of Dr. Fin. Start each fight with +12. Retry from your current boss. Times add across successful fights.',
   practice:'Start in the arena at +12 against Dr. Fin at +100. Shift dashes. The near right light flips your sign.',
   survival:'Stay alive against accelerating waves of swarms. The professor drains any army that gets too close.'
  }[mode];
  const r=stats.records,best=r[mode+i];
- $('records').textContent=`★ ${Arcade.stars()} / 21   ·   Largest army ${r.peak||0}   ·   Bridges ${r.bridges||0}   ·   Survival ${Math.floor(r.survival||0)} s`+(mode==='adventure'&&best?'   ·   Best fight '+best.toFixed(1)+' s':'');
+ $('records').textContent=`★ ${Arcade.stars()} / 21   ·   Largest army ${r.peak||0}   ·   Bridges ${r.bridges||0}   ·   Survival ${Math.floor(r.survival||0)} s`+(mode==='rush'?'   ·   Bosses cleared '+(r.rushCleared||0)+'/7'+(r.rushTotal?' · '+r.rushTotal.toFixed(1)+' s best':''):'')+(mode==='adventure'&&best?'   ·   Best fight '+best.toFixed(1)+' s':'');
 }
 function menu(){
  Arcade.refresh();
@@ -503,7 +506,7 @@ $('begin').onclick=()=>{
 $('resumeBoss').onclick=()=>{
  const cp=readCheckpoint();if(!cp)return;
  $('intro').close();gameMode=cp.mode||(cp.only?'practice':'adventure');
- difficulty=cp.difficulty;firstSeed=cp.seed;entryLevel=gameMode==='rush'?0:cp.level;peak=cp.peak||0;
+ difficulty=cp.difficulty;firstSeed=cp.seed;entryLevel=gameMode==='rush'?0:cp.level;peak=cp.peak||0;rushTime=cp.rushTime||0;
  loadTrack(cp.level,cp.seed);launchBoss(cp.value,cp.only);
 };
 $('levels').onclick=openMenu;$('chooseLevel').onclick=()=>{$('result').close();openMenu();};

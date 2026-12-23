@@ -48,3 +48,15 @@ Run `python tests/check_arcade.py` with Python Playwright and Chromium installed
 These are short headless measurements, with a 0.5 s warm-up and 6.2 s sample in each scene. The arena workload steered the camera laterally while keeping an army of 40. The bridge sample covers the opening segment. Timings vary across machines and runs. They do not represent guaranteed device performance.
 
 In a separate movement test, a scripted player starting at −2 completed each boss on at least one of 50 seeds. A player that collects matching groups and holds reserves won 33, 13, 30, 28, 21, 23 and 12 times respectively. These results test reachability with one strategy. The difference between battles two and three merits classroom observation.
+
+## 2.1.1 balancing pass
+
+- The first two bosses have slower opening swarms and larger counter-sign reinforcements. They keep their original 30 and 40 health totals. Both positive and negative entry values remain playable.
+- Warnings display the signed values from a fixed attack plan. Deployment uses that same plan, including the pursuit and reinforcement patterns. The dedicated sign-switch light and center corridor remain unchanged.
+- Survival increases movement pressure up to approximately the player's normal speed and uses faster hunters at high rounds. Dash remains available.
+- The arena simulation subdivides longer frames to preserve collision checks. The health bar updates on health changes only.
+- Defeat reports lowest health reached, best previous health, collected and canceled quantities. Boss Rush accumulates successful fight times across its seven bosses, including checkpoint resumes. Failed attempts are excluded from that record.
+
+In 50 seeded movement simulations with entry values +2 and −2, the same strategy won 49 first-boss encounters and 26 second-boss encounters for each sign. These are strategy-specific synthetic results, not predicted student success rates. Later stages are intentionally challenging and still warrant classroom tuning. The regression suite passed 843 winning courses, seven signed attack previews, arena mechanics, and Boss Rush transitions and cumulative records.
+
+A short comparison in the current headless environment measured 2.1.0 at 25.71 ms per bridge frame and 22.73 ms per moving arena frame. 2.1.1 measured 19.66 ms and 17.03 ms respectively. The test environment varied between runs. No physical Chromebook result is available.

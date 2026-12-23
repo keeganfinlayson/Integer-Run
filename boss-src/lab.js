@@ -142,37 +142,51 @@ function updatePads(){
 }
 function note(text){$('notice').textContent=text;s.log.push(text);if(s.log.length>20)s.log.shift();}
 function reset(){
+ $('hpTrack').hidden=survival;
  $('retry').blur();rngState=seed;keys.clear();held={x:0,z:0};drag=false;Arcade.clear();clock=0;
- last=0;schedule();paused=false;$('pause').textContent='Pause';s={mode:'battle',forward:330,camera:0,x:0,z:460,tx:0,tz:460,value:entryArmy,hp:startHP,visualHP:startHP,biggest:Math.abs(entryArmy),healed:0,dash:0,ready:0,pattern:"",dashX:0,dashZ:0,sign:1,nextSign:-1,phase:'warn',timer:2.2,round:0,padVisits:{addA:0,addB:0,mul:0,flip:0},padReady:true,arenaClock:0,pads:[],pulses:[],padGhosts:[],log:[],flip:0,wave:null,hit:0,placeAnim:0,poseMix:0,end:false,contact:0,canceling:false,absorbing:false,visualArmy:Math.abs(entryArmy)};s.pads=roles.map(nextPad);syncPads();beginPhase('warn');$('result').hidden=true;}
+ last=0;schedule();paused=false;$('pause').textContent='Pause';s={mode:'battle',forward:330,camera:0,x:0,z:460,tx:0,tz:460,value:entryArmy,hp:startHP,visualHP:startHP,bestHP:startHP,absorbed:0,canceled:0,biggest:Math.abs(entryArmy),healed:0,dash:0,ready:0,pattern:"",dashX:0,dashZ:0,sign:1,nextSign:-1,phase:'warn',timer:2.2,round:0,padVisits:{addA:0,addB:0,mul:0,flip:0},padReady:true,arenaClock:0,pads:[],pulses:[],padGhosts:[],log:[],flip:0,wave:null,hit:0,placeAnim:0,poseMix:0,end:false,contact:0,canceling:false,absorbing:false,visualArmy:Math.abs(entryArmy)};s.pads=roles.map(nextPad);syncPads();beginPhase('warn');$('result').hidden=true;}
 function entrySite(i){
  if(s.pattern==='Stampede')return {x:(i-1.5)*.87,z:860};
  if(s.pattern==='Scatter')return {x:(i%2?1:-1)*1.58,z:i<2?568:755};
  return {x:i%2?1.62:-1.62,z:i<2?470:828};
 }
-function deploy(){
- s.placeAnim=.95;
+// Preview an entire attack, including exact signed values, before it spawns.
+function planAttack(){
  const values=[4,8,12,16,20,24];
  for(let i=5;i>0;i--){const j=Math.floor(roll()*(i+1));[values[i],values[j]]=[values[j],values[i]];}
  const side=s.attackSide;
  const signs=s.pattern==='Pincer'?[side,-side,-side,side]:[side,-side,side,-side];
  const count=level<2?2:4;
- if(level===0){signs[0]=-1;signs[1]=1;values[0]=20;values[1]=16;}
- if(level===1){const ally=signs[0]===-1?0:1;values[ally]=roll()<.5?20:24;values[1-ally]=roll()<.5?8:12;}
+ if(level<2){
+  // A generous counter-sign group and a smaller matching-boss group make the first
+  // encounters learnable from either sign. Later encounters keep the full range.
+  signs[0]=-s.sign;signs[1]=s.sign;
+  values[0]=level===0?24:36;values[1]=level===0?6:8;
+ }
+ if(s.pattern==='Pursuit'){values[0]=28;signs[0]=-Math.sign(s.value);}
+ if(s.pattern==='Reinforcements')signs[0]=s.nextSign;
+ const scale=survival?1+Math.floor(s.round/6):1;
+ return Array.from({length:count},(_,i)=>({value:signs[i]*values[i]*scale,...entrySite(i),
+  reinforce:s.pattern==='Reinforcements'&&i===0,hunter:s.pattern==='Pursuit'&&i===0}));
+}
+function deploy(){
+ s.placeAnim=.95;
+ const plan=s.attackPlan;
  const newPulses=[];
- for(let i=0;i<count;i++){
-  const site=entrySite(i);
+ for(let i=0;i<plan.length;i++){
+  const site=plan[i];
   const x=site.x+random(-.055,.055),z=site.z+random(-8,8);
   let targetX=-site.x*.35+random(-.27,.27),targetZ=660+random(-100,100);
   if(s.pattern==='Crossfire'){targetX=-x;targetZ=1298-z;}
   if(s.pattern==='Stampede'){targetX=x;targetZ=430;}
   if(s.pattern==='Pincer'){targetX=s.x;targetZ=s.z;}
-  if(s.pattern==='Pursuit'&&i===0){values[i]=28;signs[i]=-Math.sign(s.value);}
-  if(s.pattern==='Reinforcements'&&i===0)signs[i]=s.sign;
   const dx=targetX-x,dz=(targetZ-z)/ARENA.unitZ,len=Math.hypot(dx,dz)||1;
-  const speed=(level<2?.38:random(.49,.6))+(survival?Math.min(.6,s.round*.036):0)+(s.hp<startHP*.33?.08:0);
-  const value=signs[i]*values[i]*(survival?1+Math.floor(s.round/6):1);
+  const speed=(level===0?.30:level===1?.33:random(.49,.6))
+   +(survival?Math.min(1.25,s.round*.055):0)+(s.hp<startHP*.33?.08:0)
+   +(survival&&site.hunter?Math.min(.25,s.round*.025):0);
+  const value=site.value;
   newPulses.push({id:`${s.round}-${i}`,x,z,vx:dx/len*speed,vz:dz/len*speed,
-   speed,value,reinforce:s.pattern==="Reinforcements"&&i===0,hunter:s.pattern==="Pursuit"&&i===0,life:20,age:0,offsetX:random(-.48,.48),offsetZ:random(-.45,.45)});
+   speed,value,reinforce:site.reinforce,hunter:site.hunter,life:20,age:0,offsetX:random(-.48,.48),offsetZ:random(-.45,.45)});
  }
  s.pulses=newPulses;
 }
@@ -184,7 +198,7 @@ function beginPhase(name){
   s.attackSide=(level===0||level===1&&!s.round)?-1:roll()<.5?1:-1;
   const options=level+1;
   const offset=level>=4&&s.hp<startHP*.4?2:0;
-  s.pattern=formations[(s.round+offset)%options];
+  s.pattern=formations[(s.round+offset)%options];s.attackPlan=planAttack();
   note(waves?(shelters?'Gold rings block the sign wave. Stay inside to keep your sign.':'The wave reverses both signs. Use ×(−1) to change yours.'):'Collect matching groups. Use ×(−1) on the near right to switch signs.');
  }else if(name==='wave')note('×(−1) wave · Magnitude stays the same.');
  else if(name==='attack')note(survival?'Keep moving. Avoid Dr. Fin.':s.pattern==='Reinforcements'?'Intercept the group heading for Dr. Fin.':'Opposite signs shrink Dr. Fin. Matching signs feed him.');
@@ -198,10 +212,10 @@ function stop(win,reason){
  Arcade.record('peak',s.biggest);
  if(win&&params.has('embedded'))parent.postMessage({type:'integer-boss-win',value:s.value,seconds,healed:s.healed,biggest:s.biggest},location.origin);
  s.end=true;s.mode=win?'victory':'lost';$('result').hidden=false;
- const best=survival?Arcade.record('survival',seconds):null;
- $('outcome').textContent=survival?`Survived ${seconds.toFixed(1)} s`:win?'Dr. Fin defeated!':`${s.hp} left on Dr. Fin`;
+ const best=survival?Arcade.record('survival',seconds):Arcade.record('closest'+level,s.bestHP,true);
+ $('outcome').textContent=survival?`Survived ${seconds.toFixed(1)} s`:win?'Dr. Fin defeated!':s.bestHP<=Math.ceil(startHP*.2)?'So close!':`${s.hp} left on Dr. Fin`;
  $('summary').textContent=(reason||(!win?'Your last blob disappeared.':'Complete!'))+' · Largest army '+s.biggest+
-  (survival?' · Best '+best.toFixed(1)+' s':' · '+seconds.toFixed(1)+' s');
+  (survival?' · Best '+best.toFixed(1)+' s':' · '+seconds.toFixed(1)+' s · Lowest health '+s.bestHP+' · Personal best '+best)+' · Collected '+s.absorbed+' · Canceled '+s.canceled;
  $('retry').textContent='Retry  ·  R';$('retry').focus();
  note(win?'Arena cleared':reason||'Retreat before your last blob disappears.');
 }
@@ -268,7 +282,7 @@ function step(dt){if(paused||s.end)return;clock+=dt;s.arenaClock+=dt;s.placeAnim
   const amount=Math.min(Math.floor(s.contact),Math.abs(s.value),s.absorbing?Infinity:s.hp);
   if(amount){
    s.contact-=amount;s.hit=.12;
-   if(s.absorbing){s.healed+=amount;if(!survival)s.hp+=amount;}else s.hp-=amount;
+   if(s.absorbing){s.healed+=amount;if(!survival)s.hp+=amount;}else{s.hp-=amount;s.bestHP=Math.min(s.bestHP,s.hp);}
    s.value=Math.sign(s.value)*(Math.abs(s.value)-amount)||0;
    Arcade.tone(!s.absorbing,Math.abs(s.value)===1);
    if(!s.hp){
@@ -315,10 +329,10 @@ function step(dt){if(paused||s.end)return;clock+=dt;s.arenaClock+=dt;s.placeAnim
    const dx=-p.x,dz=(ARENA.bossZ-p.z)/145,len=Math.hypot(dx,dz);
    if(len<.3){if(!survival){s.hp+=Math.abs(p.value);s.healed+=Math.abs(p.value);}p.life=0;continue;}
    p.vx=dx/len*p.speed;p.vz=dz/len*p.speed;
-  }else if(p.hunter||p.age>(s.pattern==='Stampede'||s.pattern==='Crossfire'?3.5:1.15)){
+  }else if(p.hunter||p.age>(level<2?2.8:s.pattern==='Stampede'||s.pattern==='Crossfire'?3.5:1.15)){
    const targetX=s.x+(p.hunter?0:p.offsetX),targetZ=s.z+(p.hunter?0:p.offsetZ)*ARENA.unitZ;
    const dx=targetX-p.x,dz=(targetZ-p.z)/ARENA.unitZ,len=Math.hypot(dx,dz)||1;
-   const steer=Math.min(1,dt*(p.hunter?4:.72));
+   const steer=Math.min(1,dt*(p.hunter?4:level<2?.45:.72));
    const vx=p.vx*(1-steer)+(dx/len)*p.speed*steer;
    const vz=p.vz*(1-steer)+(dz/len)*p.speed*steer;
    const norm=Math.hypot(vx,vz)||1;
@@ -328,7 +342,7 @@ function step(dt){if(paused||s.end)return;clock+=dt;s.arenaClock+=dt;s.placeAnim
   if(Math.abs(p.x)>ARENA.halfW-.12){p.x=clamp(p.x,-ARENA.halfW+.12,ARENA.halfW-.12);p.vx=-p.vx*.88;}
   if(p.z<ARENA.nearZ+14||p.z>ARENA.farZ-14){p.z=clamp(p.z,ARENA.nearZ+14,ARENA.farZ-14);p.vz=-p.vz*.88;}
   if(Math.hypot(p.x-s.x,(p.z-s.z)/ARENA.unitZ)<.22&&p.life>0){
-   const old=s.value;s.value=pulseResult(old,p.value);effect(old*p.value>0);
+   const old=s.value;s.value=pulseResult(old,p.value);if(old*p.value>0)s.absorbed+=Math.abs(p.value);else s.canceled+=Math.min(Math.abs(old),Math.abs(p.value));effect(old*p.value>0);
    const sum=`${signed(old)} + (${signed(p.value)}) = ${signed(old+p.value)}`;
    note(`${sum} ${old*p.value>0?'· absorbed':'· canceled'}`);
    p.life=0;if(!s.value){stop(false,`${sum} · Your army was exhausted.`);return;}
@@ -422,13 +436,9 @@ function architecture(){
 function draw(){
  architecture();
  if(s.phase==='warn'||s.phase==='wave'){
-  for(let i=0;i<(level<2?2:4);i++){
-   const site=entrySite(i),p=project(site.x,site.z);
-   let sign=(i%2?-1:1)*s.attackSide;
-   if(s.pattern==='Pincer'&&i>=2)sign*=-1;
-   if(s.pattern==='Reinforcements'&&i===0)sign=s.phase==='warn'?s.nextSign:s.sign;
-   const hunt=s.pattern==='Pursuit'&&i===0;
-   label(p.x,p.y+3*Math.sin(clock*6),hunt?'?':sign>0?'+':'−',hunt?'#624b7f':sign>0?'#126caa':'#b93451',17);
+  for(const site of s.attackPlan){
+   const p=project(site.x,site.z);
+   label(p.x,p.y+3*Math.sin(clock*6),signed(site.value),site.value>0?'#126caa':'#b93451',17);
   }
  }
  if(shelters&&(s.phase==='warn'||s.wave)){
@@ -565,8 +575,12 @@ function draw(){
  if($('dash').textContent!==hint)$('dash').textContent=hint;
  if($('phase').textContent!==phase)$('phase').textContent=phase;
  if($('health').textContent!==health)$('health').textContent=health;
+ if(s.drawnHP!==s.hp){
+  $('hpFill').style.width=Math.min(100,100*s.hp/startHP)+'%';
+  s.drawnHP=s.hp;
+ }
 }
-function frame(t){pending=false;const dt=Math.min(.05,last?(t-last)/1000:0);last=t;step(dt);draw();if(!paused&&!s.end)schedule();}function pointer(e){const r=c.getBoundingClientRect(),px=e.clientX-r.left,py=e.clientY-r.top,far=1/(1+1100/510),sc=clamp(far+(py-horizon)*(1-far)/(near-horizon),.4,1.2);s.tx=(px-W/2)/(half*sc)+s.camera;s.tz=clamp(s.forward+510*(1/sc-1),ARENA.nearZ+14,ARENA.farZ-18);s.tx=clamp(s.tx,-ARENA.halfW+.12,ARENA.halfW-.12);}
+function frame(t){pending=false;let dt=Math.min(.10,last?(t-last)/1000:0);last=t;while(dt>0&&!paused&&!s.end){const slice=Math.min(dt,1/60);step(slice);dt-=slice;}draw();if(!paused&&!s.end)schedule();}function pointer(e){const r=c.getBoundingClientRect(),px=e.clientX-r.left,py=e.clientY-r.top,far=1/(1+1100/510),sc=clamp(far+(py-horizon)*(1-far)/(near-horizon),.4,1.2);s.tx=(px-W/2)/(half*sc)+s.camera;s.tz=clamp(s.forward+510*(1/sc-1),ARENA.nearZ+14,ARENA.farZ-18);s.tx=clamp(s.tx,-ARENA.halfW+.12,ARENA.halfW-.12);}
 c.onpointerdown=e=>{drag=true;c.setPointerCapture(e.pointerId);pointer(e);};c.onpointermove=e=>{if(drag)pointer(e);};c.onpointerup=c.onpointercancel=()=>drag=false;
 function pause(){if(s.end)return;keys.clear();last=0;schedule();paused=!paused;$('pause').textContent=paused?'Resume':'Pause';} $('pause').onclick=pause;$('restart').onclick=$('retry').onclick=reset;
 $('help').onclick=()=>{if(s.end)return;keys.clear();schedule();paused=true;$('pause').textContent='Resume';$('helpDialog').showModal();};$('closeHelp').onclick=()=>{$('helpDialog').close();};$('helpDialog').onclose=()=>{if(paused)pause();};$('start').onclick=()=>{$('intro').close();reset();};
