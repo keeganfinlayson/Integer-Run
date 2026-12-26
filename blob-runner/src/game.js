@@ -44,7 +44,7 @@ function rememberPeak(){
  if(isCourse()&&s.mode==="running")peak=Math.max(peak,Math.abs(s.value));
 }
 const checkpointKey='integer-runner-v2-boss-checkpoint';let bossFrame=null;
-function bossURL(){const url=new URL('boss.html',location.href);url.searchParams.set('v','2.1.1');return url;}
+function bossURL(){const url=new URL('boss.html',location.href);url.searchParams.set('v','2.1.2');return url;}
 function saveCheckpoint(cp){try{localStorage.setItem(checkpointKey,JSON.stringify(cp));}catch(e){}}
 function readCheckpoint(){try{const cp=JSON.parse(localStorage.getItem(checkpointKey));return cp&&Number.isSafeInteger(cp.value)&&cp.value!==0&&Math.abs(cp.value)<=1000000?cp:null;}catch(e){return null;}}
 function launchBoss(value,only=false){

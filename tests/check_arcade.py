@@ -58,16 +58,29 @@ T({phase:'open',timer:4,value:8,x:0,z:810,tx:0,tz:810,sign:1,hp:10});run(13);a(S
 T({phase:'open',timer:4,value:-12});run(75);a(S().mode==='exit'&&S().value===0,'perfect');
 return 'mechanics passed'
 }"""))
-# Early warning values must be the actual signed quantities arriving.
+# Every scheduled group arrives in its advertised batch, with the exact value.
 for level in range(7):
  page.goto(url+f'boss.html?mode=adventure&autostart=1&level={level}&army=2')
  assert page.evaluate("""()=>{
- const B=BossLab,preview=B.snapshot().attackPlan.map(p=>p.value).sort((a,b)=>a-b);
- for(let i=0;i<350&&!B.snapshot().pulses.length;i++)B.step(1/60);
- const actual=B.snapshot().pulses.map(p=>p.value).sort((a,b)=>a-b);
- return JSON.stringify(preview)===JSON.stringify(actual);
+ const B=BossLab,plan=B.snapshot().attackPlan,seen=new Map();
+ let count=plan.length,expected=[4,6,8,8,8,10,10];
+ const index=Number(new URLSearchParams(location.search).get('level'));
+ if(count!==expected[index]||plan.some(p=>!Number.isInteger(p.value)||Math.abs(p.value)<2))return false;
+ B.test({value:10000});
+ for(let i=0;i<650;i++){
+  B.step(1/60);
+  const s=B.snapshot();
+  if(s.end)return false;
+  for(const p of s.pulses)if(!seen.has(p.id)){
+   const k=Number(p.id.split('-').at(-1)),site=plan[k];
+   if(!site||p.value!==site.value||s.arenaClock-s.attackStarted+1e-6<site.delay)return false;
+   seen.set(p.id,p.value);
+  }
+  if(s.deployed.length===count)return seen.size===count;
+ }
+ return false;
  }"""), level
-print('Signed attack previews passed')
+print('Signed group batches passed')
 page.close()
 # Exercise the actual iframe, focus transfer, dash, results and checkpoints.
 # Set up end states so this check does not depend on combat skill.

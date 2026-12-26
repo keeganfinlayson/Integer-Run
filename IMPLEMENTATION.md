@@ -60,3 +60,9 @@ In a separate movement test, a scripted player starting at −2 completed each b
 In 50 seeded movement simulations with entry values +2 and −2, the same strategy won 49 first-boss encounters and 26 second-boss encounters for each sign. These are strategy-specific synthetic results, not predicted student success rates. Later stages are intentionally challenging and still warrant classroom tuning. The regression suite passed 843 winning courses, seven signed attack previews, arena mechanics, and Boss Rush transitions and cumulative records.
 
 A short comparison in the current headless environment measured 2.1.0 at 25.71 ms per bridge frame and 22.73 ms per moving arena frame. 2.1.1 measured 19.66 ms and 17.03 ms respectively. The test environment varied between runs. No physical Chromebook result is available.
+
+## 2.1.2 grouped enemy pressure
+
+Boss attack cycles retain their original formation and add staggered pairs of signed swarms from alternating flanks. Total groups per cycle are 4, 6, 8, 8, 8, 10 and 10 across Adventure and up to 10 in Survival. Each additional batch receives a signed preview before deployment. Earlier groups remain active as the new ones enter. Individual creatures remain visual members of their signed group, not independent enemies. Existing powerup positions, center passage and sign-switch recharge are unchanged.
+
+The regression suite passed all 843 winning course routes and the new signed group count, deployment and timing checks. A short 1366 × 768 headless Chromium Survival comparison measured the same 17.02 ms mean and 16.8 ms 95th-percentile frame intervals in both 2.1.1 and 2.1.2. This synthetic test does not establish performance on physical school Chromebooks. Later fights now put more pressure on the player and merit classroom playtesting.

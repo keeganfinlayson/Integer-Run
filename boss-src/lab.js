@@ -166,29 +166,48 @@ function planAttack(){
  if(s.pattern==='Pursuit'){values[0]=28;signs[0]=-Math.sign(s.value);}
  if(s.pattern==='Reinforcements')signs[0]=s.nextSign;
  const scale=survival?1+Math.floor(s.round/6):1;
- return Array.from({length:count},(_,i)=>({value:signs[i]*values[i]*scale,...entrySite(i),
-  reinforce:s.pattern==='Reinforcements'&&i===0,hunter:s.pattern==='Pursuit'&&i===0}));
+ const plan=Array.from({length:count},(_,i)=>({value:signs[i]*values[i]*scale,...entrySite(i),
+  reinforce:s.pattern==='Reinforcements'&&i===0,hunter:s.pattern==='Pursuit'&&i===0,delay:0}));
+ // Small flanking groups continue the attack while the main formation advances.
+ // Openings are gentler; later bosses attack in several overlapping batches.
+ const extra=level===0?1:level<=4?2:3;
+ for(let batch=1;batch<=extra;batch++){
+  const delay=level<2?2.55*batch:1.30*batch;
+  const nearSide=(batch+s.round)%2;
+  const order=roll()<.5?-1:1;
+  for(let j=0;j<2;j++){
+   const near=j===nearSide;
+   const sign=j===0?order:-order;
+   const magnitude=level<2?(sign===-s.sign?8+4*level:4+2*level):4+4*Math.floor(roll()*4);
+   plan.push({value:sign*magnitude*scale,x:j===0?-1.61:1.61,
+    z:near?580:745,delay,reinforce:false,hunter:false,flank:true});
+  }
+ }
+ // An ID is fixed when the warning is generated and is unique for this cycle.
+ return plan.map((site,i)=>({...site,id:i}));
 }
-function deploy(){
+function deploy(plan=s.attackPlan.filter(site=>site.delay===0),first=true){
  s.placeAnim=.95;
- const plan=s.attackPlan;
+ if(first){s.attackStarted=s.arenaClock;s.deployed=plan.map(p=>p.id);}
+ else for(const site of plan)s.deployed.push(site.id);
  const newPulses=[];
  for(let i=0;i<plan.length;i++){
   const site=plan[i];
   const x=site.x+random(-.055,.055),z=site.z+random(-8,8);
   let targetX=-site.x*.35+random(-.27,.27),targetZ=660+random(-100,100);
-  if(s.pattern==='Crossfire'){targetX=-x;targetZ=1298-z;}
-  if(s.pattern==='Stampede'){targetX=x;targetZ=430;}
-  if(s.pattern==='Pincer'){targetX=s.x;targetZ=s.z;}
+  if(!site.flank&&s.pattern==='Crossfire'){targetX=-x;targetZ=1298-z;}
+  if(!site.flank&&s.pattern==='Stampede'){targetX=x;targetZ=430;}
+  if(!site.flank&&s.pattern==='Pincer'){targetX=s.x;targetZ=s.z;}
+  if(site.flank){targetX=-Math.sign(x)*.3;targetZ=z<650?730:555;}
   const dx=targetX-x,dz=(targetZ-z)/ARENA.unitZ,len=Math.hypot(dx,dz)||1;
   const speed=(level===0?.30:level===1?.33:random(.49,.6))
    +(survival?Math.min(1.25,s.round*.055):0)+(s.hp<startHP*.33?.08:0)
    +(survival&&site.hunter?Math.min(.25,s.round*.025):0);
   const value=site.value;
-  newPulses.push({id:`${s.round}-${i}`,x,z,vx:dx/len*speed,vz:dz/len*speed,
-   speed,value,reinforce:site.reinforce,hunter:site.hunter,life:20,age:0,offsetX:random(-.48,.48),offsetZ:random(-.45,.45)});
+  newPulses.push({id:`${s.round}-${site.id}`,x,z,vx:dx/len*speed,vz:dz/len*speed,
+   speed,value,flank:site.flank,reinforce:site.reinforce,hunter:site.hunter,life:20,age:0,offsetX:random(-.48,.48),offsetZ:random(-.45,.45)});
  }
- s.pulses=newPulses;
+ if(first)s.pulses=newPulses;else s.pulses.push(...newPulses);
 }
 const formations=['Flanks','Pincer','Crossfire','Scatter','Pursuit','Stampede','Reinforcements'];
 function beginPhase(name){
@@ -198,7 +217,7 @@ function beginPhase(name){
   s.attackSide=(level===0||level===1&&!s.round)?-1:roll()<.5?1:-1;
   const options=level+1;
   const offset=level>=4&&s.hp<startHP*.4?2:0;
-  s.pattern=formations[(s.round+offset)%options];s.attackPlan=planAttack();
+  s.pattern=formations[(s.round+offset)%options];s.attackPlan=planAttack();s.attackStarted=null;s.deployed=[];
   note(waves?(shelters?'Gold rings block the sign wave. Stay inside to keep your sign.':'The wave reverses both signs. Use ×(−1) to change yours.'):'Collect matching groups. Use ×(−1) on the near right to switch signs.');
  }else if(name==='wave')note('×(−1) wave · Magnitude stays the same.');
  else if(name==='attack')note(survival?'Keep moving. Avoid Dr. Fin.':s.pattern==='Reinforcements'?'Intercept the group heading for Dr. Fin.':'Opposite signs shrink Dr. Fin. Matching signs feed him.');
@@ -304,6 +323,12 @@ function step(dt){if(paused||s.end)return;clock+=dt;s.arenaClock+=dt;s.placeAnim
   beginPhase(next);
   if(next==='attack'){if(!waves)s.round++;deploy();}
  }
+ // Additional arrivals overlap the original swarms. A warning appears ahead of each batch.
+ if(s.attackStarted!==null&&['attack','open','recover'].includes(s.phase)){
+  const elapsed=s.arenaClock-s.attackStarted;
+  const due=s.attackPlan.filter(site=>!s.deployed.includes(site.id)&&site.delay<=elapsed);
+  if(due.length)deploy(due,false);
+ }
  if(s.phase==='wave')s.flip+=dt*9;
  if(s.wave){
   const previous=s.wave.z;
@@ -329,7 +354,7 @@ function step(dt){if(paused||s.end)return;clock+=dt;s.arenaClock+=dt;s.placeAnim
    const dx=-p.x,dz=(ARENA.bossZ-p.z)/145,len=Math.hypot(dx,dz);
    if(len<.3){if(!survival){s.hp+=Math.abs(p.value);s.healed+=Math.abs(p.value);}p.life=0;continue;}
    p.vx=dx/len*p.speed;p.vz=dz/len*p.speed;
-  }else if(p.hunter||p.age>(level<2?2.8:s.pattern==='Stampede'||s.pattern==='Crossfire'?3.5:1.15)){
+  }else if(p.hunter||p.age>(level<2?2.8:p.flank?1.5:s.pattern==='Stampede'||s.pattern==='Crossfire'?3.5:1.15)){
    const targetX=s.x+(p.hunter?0:p.offsetX),targetZ=s.z+(p.hunter?0:p.offsetZ)*ARENA.unitZ;
    const dx=targetX-p.x,dz=(targetZ-p.z)/ARENA.unitZ,len=Math.hypot(dx,dz)||1;
    const steer=Math.min(1,dt*(p.hunter?4:level<2?.45:.72));
@@ -435,11 +460,14 @@ function architecture(){
 }
 function draw(){
  architecture();
- if(s.phase==='warn'||s.phase==='wave'){
-  for(const site of s.attackPlan){
-   const p=project(site.x,site.z);
-   label(p.x,p.y+3*Math.sin(clock*6),signed(site.value),site.value>0?'#126caa':'#b93451',17);
-  }
+ // Preview only the imminent arrivals to keep the signed labels readable.
+ for(const site of s.attackPlan){
+  const opening=(s.phase==='warn'||s.phase==='wave')&&site.delay===0;
+  const followUp=s.attackStarted!==null&&['attack','open','recover'].includes(s.phase)&&
+   !s.deployed.includes(site.id)&&site.delay-(s.arenaClock-s.attackStarted)<=.85;
+  if(!opening&&!followUp)continue;
+  const p=project(site.x,site.z);
+  label(p.x,p.y+3*Math.sin(clock*6),signed(site.value),site.value>0?'#126caa':'#b93451',17);
  }
  if(shelters&&(s.phase==='warn'||s.wave)){
   for(const x of [-1.38,1.38]){
