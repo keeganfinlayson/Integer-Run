@@ -25,7 +25,7 @@ const fits=(n,capacity)=>Number.isSafeInteger(n)&&n!==0&&Math.abs(n)<capacity;
 const signAllowed=(n,sign)=>Number.isSafeInteger(n)&&n!==0&&Math.sign(n)===sign;
 // Course plans use multiples of four so every final division is exact.
 // Each start has a matching encounter that preserves its planned total.
-const DIFFICULTIES={relaxed:{name:'Relaxed',speed:70},standard:{name:'Standard',speed:88},fast:{name:'Fast',speed:108}};
+const DIFFICULTIES={relaxed:{name:'Relaxed',speed:82},standard:{name:'Standard',speed:120},fast:{name:'Fast',speed:145}};
 const LEVELS=[
  {name:'Riverstone Run',start:24,red:-20,blue:48,trim:[12,52],length:3100,theme:0},
  {name:'Amber Crossing',start:40,red:-28,blue:80,trim:[20,92],length:3700,theme:1},
@@ -74,7 +74,7 @@ function makeLevel(index=0,seed=1,difficulty='standard'){
   rows.splice(2,0,pads('fork',925,'Choose a path before the blue gate',[op('×1','mul',1),choices[index-3]]));
  }
  for(const row of rows){if(!row.items)continue;if(rng()<.5)row.items.reverse();row.items.forEach((it,i)=>it.x=i? .52:-.52);}
- const level={...spec,index,seed,difficulty,speed:DIFFICULTIES[difficulty].speed,view:1100,capacity:5,rows};
+ const level={...spec,index,seed,difficulty,speed:Math.round(DIFFICULTIES[difficulty].speed*Math.sqrt(scale)),view:1100,capacity:5,rows};
  const wins=solve(level).wins;
  for(const key of ['start','final']){
   if(new Set(wins.map(w=>w.actions.find(a=>a.row===key).label)).size!==2)

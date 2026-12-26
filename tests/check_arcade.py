@@ -25,7 +25,7 @@ def open_page():
 # the outbound transition, so the entire matrix can run in a single page.
 page = open_page()
 page.add_init_script("window.requestAnimationFrame=f=>window.tick=f")
-src=(root/'blob-runner/src/game.js').read_text().replace("window.BlobRunner={","window.BlobRunner={step,newRun,state:()=>s,").replace("launchBoss(s.value);","s.mode='boss';")
+src=(root/'blob-runner/src/game.js').read_text().replace("window.BlobRunner={","window.BlobRunner={step,newRun,state:()=>s,draw,").replace("launchBoss(s.value);","s.mode='boss';")
 page.route('**/game.js*',lambda r:r.fulfill(body=src,content_type='application/javascript'))
 page.goto(url+'index.html')
 results=page.evaluate("""()=>{document.getElementById('intro').close();const R=BlobRunner;let fail=[],passed=0;
@@ -75,6 +75,25 @@ assert page.evaluate("""()=>{
  return true;
 }""")
 print('Bridge flank attacks passed')
+# Real neutral lane through operation pads, with exact values unchanged.
+assert page.evaluate("""()=>{
+ const R=BlobRunner;R.newRun(0,'fast',1);const s=R.state(),L=R.course();
+ s.position=L.rows[0].z-1;s.target=s.x=0;const v=s.value;
+ R.step(1/60);return s.next===1&&s.value===v&&s.mode==='running';
+}""")
+# Label geometry verifies the player's value and operation text do not cover
+# one another. The pause controls remain accessible off the active HUD.
+assert page.evaluate("""()=>{
+ const R=BlobRunner;R.newRun(0,'standard',1);R.draw();
+ const {labels,decisions,armies}=R.labelSnapshot();
+ const overlap=(a,b)=>a.x1<b.x2&&a.x2>b.x1&&a.y1<b.y2&&a.y2>b.y1;
+ return labels.some(a=>a.key==='player')&&labels.every(a=>!decisions.some(b=>overlap(a,b))&&!armies.some(b=>overlap(a,b)));
+}""")
+page.click('#pause')
+assert page.is_visible('#pauseVeil') and page.is_visible('#levels') and page.is_visible('#help')
+page.click('#continueRun')
+assert not page.is_visible('#pauseVeil') and not page.is_visible('#levels')
+print('Quiet HUD and neutral pad lane passed')
 page.goto(url+'boss.html?autostart=1&army=12')
 print(page.evaluate("""()=>{
 const B=BossLab,S=B.snapshot,T=B.test,run=n=>{for(let i=0;i<n;i++)B.step(1/60)},a=(ok,t)=>{if(!ok)throw Error(t)};
