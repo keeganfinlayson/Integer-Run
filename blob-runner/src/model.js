@@ -82,6 +82,14 @@ function makeLevel(index=0,seed=1,difficulty='standard'){
  }
  // Stay between the outer edge strips to skip these optional four-unit groups.
  level.pickups=[2455,2725].map((z,i)=>({z:z*scale,x:rng()<.5?-.73:.73,v:i?-4:4}));
+ // Optional, oncoming flank formations. The original arithmetic routes
+ // remain reachable by steering through the open middle of each pair.
+ const sites=[390,2255,1170,1390,2050,2650].slice(0,[2,3,4,4,5,6,6][index]);
+ level.raiders=sites.sort((a,b)=>a-b).flatMap((z,i)=>{
+  const n=4*(1+Math.floor(rng()*Math.min(3,1+Math.floor(index/2))));
+  const side=rng()<.5?-1:1;
+  return [-1,1].map((sign,j)=>({id:'raider-'+i+'-'+j,meetZ:z*scale,x:sign*side*.68,v:sign*n}));
+ });
  return level;
 }
 // Enumerate operation choices and both encounter orders; exhausted players never

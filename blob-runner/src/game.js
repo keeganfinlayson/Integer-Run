@@ -44,7 +44,7 @@ function rememberPeak(){
  if(isCourse()&&s.mode==="running")peak=Math.max(peak,Math.abs(s.value));
 }
 const checkpointKey='integer-runner-v2-boss-checkpoint';let bossFrame=null;
-function bossURL(){const url=new URL('boss.html',location.href);url.searchParams.set('v','2.1.2');return url;}
+function bossURL(){const url=new URL('boss.html',location.href);url.searchParams.set('v','2.1.3');return url;}
 function saveCheckpoint(cp){try{localStorage.setItem(checkpointKey,JSON.stringify(cp));}catch(e){}}
 function readCheckpoint(){try{const cp=JSON.parse(localStorage.getItem(checkpointKey));return cp&&Number.isSafeInteger(cp.value)&&cp.value!==0&&Math.abs(cp.value)<=1000000?cp:null;}catch(e){return null;}}
 function launchBoss(value,only=false){
@@ -81,7 +81,7 @@ addEventListener('message',e=>{if(!bossFrame||e.source!==bossFrame.contentWindow
  
 function reset(start=false){
  last=0;accumulator=0;schedule();
- Arcade.clear();formations.clear();cameraX=0;dragCameraX=0;keys.clear();held=0;dragging=false;s={mode:start?'running':'ready',position:0,value:LEVEL.start,x:0,target:0,next:0,incoming:[],spawned:[],passed:[],contacts:[],cancel:null,log:[],flash:0,end:false,won:false};
+ Arcade.clear();formations.clear();cameraX=0;dragCameraX=0;keys.clear();held=0;dragging=false;s={mode:start?'running':'ready',position:0,value:LEVEL.start,x:0,target:0,next:0,incoming:LEVEL.raiders.map(it=>({...it,z:it.meetZ*1.42+contactGap(LEVEL.start,it.v),original:it.v,optional:true,done:false})),spawned:[],passed:[],contacts:[],cancel:null,log:[],flash:0,end:false,won:false};
  $('pause').textContent='Pause';$('pauseVeil').hidden=true;ui.progress.style.width='0%';message(LEVEL.rows[0].title);rememberPeak();$('levelHud').textContent=gameMode==='endless'?`Bridge ${lap+1} · ${LEVEL.name}`:`${selectedLevel+1} / ${LEVELS.length} · ${LEVEL.name} · ${DIFFICULTIES[difficulty].name}`;sync();
 }
 function sync(){rememberPeak();canvas.setAttribute('aria-label',`Signed integer runner. Current army ${signed(s.value)}. Use left/right arrows or drag to steer.`);}
@@ -96,6 +96,7 @@ function pause(){last=0;schedule();if(s.mode==='running'){s.mode='paused';keys.c
 function log(text){s.log.push(text);message(text);}
 function contactGap(a,b){return 20+Math.min(36,(Math.sqrt(Math.abs(a))+Math.sqrt(Math.abs(b)))*1.4);}
 function finishContact(enemy){
+ if(enemy.optional){enemy.done=true;s.contacts.push(enemy.id);formations.delete(enemy.id);return;}
  if(LEVEL.rows[enemy.row]?.type==='incoming')for(const other of s.incoming)if(other.row===enemy.row)other.done=true;
  enemy.done=true;s.branch=null;s.contacts.push(enemy.id);
  if(s.incoming.filter(e=>e.row===s.next).every(e=>e.done)){s.next++;}
@@ -118,7 +119,7 @@ function updateIncoming(dt,forwardStep=0){
  if(active==='incoming'&&s.branch){s.x=s.branch*Math.max(.38,Math.abs(s.x));s.target=s.branch*Math.max(.38,Math.abs(s.target));}
  for(const enemy of s.incoming){
   if(active==='incoming'&&(!s.branch||Math.sign(enemy.x)!==s.branch))continue;
-  if(enemy.done||!['incoming','swarm'].includes(active)||enemy.row!==s.next||s.cancel?.enemyId===enemy.id)continue;
+  if(enemy.optional||enemy.done||!['incoming','swarm'].includes(active)||enemy.row!==s.next||s.cancel?.enemyId===enemy.id)continue;
   const d=enemy.z-s.position;
   if(d>LEVEL.view)continue;
   const gap=contactGap(s.value,enemy.v);
@@ -132,10 +133,29 @@ function updateIncoming(dt,forwardStep=0){
 
  }
  if(s.cancel)return;
- const candidates=s.incoming.filter(enemy=>!enemy.done&&enemy.row===s.next&&enemy.z-s.position<=contactGap(s.value,enemy.v)+.9)
+ const candidates=s.incoming.filter(enemy=>!enemy.optional&&!enemy.done&&enemy.row===s.next&&enemy.z-s.position<=contactGap(s.value,enemy.v)+.9)
  .filter(enemy=>Math.abs(enemy.x-s.x)<Math.min(.65,(footprint(s.value).spread+footprint(enemy.v).spread)/half+.035))
  .sort((a,b)=>(a.z-s.position)-(b.z-s.position)||Math.abs(a.x-s.x)-Math.abs(b.x-s.x));
  if(candidates.length)meet(candidates[0]);
+}
+// Flank groups advance toward the player as the bridge scrolls. Their
+// fixed interception points leave time for steering before the next pad.
+function updateRaiders(previousPosition){
+ for(const enemy of s.incoming){
+  if(!enemy.optional||enemy.done)continue;
+  const remaining=enemy.meetZ-s.position;
+  enemy.z=enemy.meetZ+contactGap(s.value,enemy.v)+remaining*.42;
+  if(enemy.missed){
+   if(enemy.z<s.position-80){enemy.done=true;formations.delete(enemy.id);}
+   continue;
+  }
+  if(remaining>0||s.cancel?.enemyId===enemy.id)continue;
+  if(s.cancel||s.end){enemy.missed=true;continue;}
+  if(previousPosition<=enemy.meetZ&&Math.abs(s.x-enemy.x)<=.28){
+   enemy.z=s.position+contactGap(s.value,enemy.v);
+   meet(enemy);
+  }else enemy.missed=true;
+ }
 }
 function resolve(row){
  if(row.type==='gate'){
@@ -186,6 +206,8 @@ function step(dt){
  if(row&&['incoming','swarm'].includes(row.type))s.position=Math.min(s.position,row.hold);
  updateIncoming(dt,s.position-previousPosition);
  if(s.cancel||s.end)return;
+ updateRaiders(previousPosition);
+ if(s.cancel||s.end)return;
  for(const item of LEVEL.pickups){
   if(previousPosition<item.z&&s.position>=item.z&&Math.abs(s.x-item.x)<.1){
    const old=s.value,sum=old+item.v;
@@ -211,9 +233,17 @@ function renderArmyLabels(){
  for(const label of armyLabels.sort((a,b)=>(a.key==='player'?-1:0)-(b.key==='player'?-1:0))){
   ctx.font=`800 ${label.size}px system-ui`;const w=textWidth(label.text)+18,h=label.size+13;
   const x=clamp(label.x,w/2+5,W-w/2-5),preferred=label.below?label.bounds.y2+9+h/2:label.bounds.y1-9-h/2;
-  const ys=[preferred];for(let i=1;i<30;i++){ys.push(preferred+(label.below?1:-1)*i*(h+7));ys.push(preferred-(label.below?1:-1)*i*(h+7));}
+  // Try positions in the original order, without allocating unused slots
+  // for every label in every frame.
   let box=null;
-  for(const cy of ys){const candidate={x1:x-w/2,x2:x+w/2,y1:cy-h/2,y2:cy+h/2};if(candidate.y1<58||candidate.y2>H-96)continue;if(armyBounds.some(b=>intersects(candidate,b))||placedLabels.some(b=>intersects(candidate,b)))continue;box=candidate;break;}
+  const delta=h+7,dir=label.below?1:-1;
+  for(let k=0;k<59;k++){
+   const cy=preferred+(k===0?0:Math.ceil(k/2)*delta*dir*(k%2?1:-1));
+   const candidate={x1:x-w/2,x2:x+w/2,y1:cy-h/2,y2:cy+h/2};
+   if(candidate.y1<58||candidate.y2>H-96)continue;
+   if(armyBounds.some(b=>intersects(candidate,b))||placedLabels.some(b=>intersects(candidate,b)))continue;
+   box=candidate;break;
+  }
   if(!box)continue; // Never cover an army if a very small viewport has no free slot.
   tag(x,(box.y1+box.y2)/2,label.text,label.color,label.size);placedLabels.push({...box,key:label.key});
  }
@@ -417,7 +447,7 @@ function draw(){
   for(let i=0;i<4;i++)ctx.drawImage(spriteFrames[Math.sign(item.v)][i],q.x+(i-2)*r,q.y-2*r+Math.sin(time*7+i)*2,2*r,2*r);
   tag(q.x,q.y-3*r-9,signed(item.v),item.v>0?'#106cb0':'#b93451',14);
  }
- const visible=s.incoming.filter(e=>!e.done&&e.z-s.position<=LEVEL.view).sort((a,b)=>b.z-a.z);
+ const visible=s.incoming.filter(e=>!e.done&&e.z-s.position<=LEVEL.view&&e.z>=s.position-80).sort((a,b)=>b.z-a.z);
  for(const enemy of visible){const p=project(enemy.x,enemy.z-s.position);crowd(p.x,p.y,p.sc,enemy.v,60,true,null,enemy.id);}
  const p=project(s.x,0);crowd(p.x,p.y,1,s.value);drawImpact();Arcade.draw(ctx,visualDt,p,s.value,time);renderArmyLabels();
 }
@@ -473,7 +503,7 @@ function describe(){
  $('courseRow').hidden=mode!=='adventure';
  $('paceRow').hidden=!['adventure','endless'].includes(mode);
  $('brief').textContent={
-  adventure:`Steer with ← → or A/D. Reach the gate with 1–4 blobs. Dr. Fin starts at +${Arcade.health[i]}. Stars for victory, no healing and a fight within 40 s.`,
+  adventure:`Steer with ← → or A/D. Dodge or intercept oncoming groups. Reach the gate with 1–4 blobs. Dr. Fin starts at +${Arcade.health[i]}. Stars for victory, no healing and a fight within 40 s.`,
   endless:'Clear as many bridges as possible. Each new bridge resets your army and increases the pace up to the speed limit.',
   rush:'Defeat seven versions of Dr. Fin. Start each fight with +12. Retry from your current boss. Times add across successful fights.',
   practice:'Start in the arena at +12 against Dr. Fin at +100. Shift dashes. The near right light flips your sign.',

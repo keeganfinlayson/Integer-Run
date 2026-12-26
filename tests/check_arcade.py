@@ -35,6 +35,7 @@ for(let w of BlobMath.solve(L).wins){
  R.newRun(index,pace,seed);let key='',s=R.state();
  for(let n=0;n<5000&&s.mode==='running';n++){
  let row=L.rows[s.next],x=w.actions.find(a=>a.row===row?.id)?.x||0;
+ if(L.raiders.some(a=>a.meetZ-s.position>=-1&&a.meetZ-s.position<75))x=0;
  let next=x<s.target-.035?'ArrowLeft':x>s.target+.035?'ArrowRight':'';
  if(key!==next){dispatchEvent(new KeyboardEvent('keyup',{key}));key=next;dispatchEvent(new KeyboardEvent('keydown',{key}))}
  R.step(1/60)}
@@ -43,6 +44,37 @@ for(let w of BlobMath.solve(L).wins){
 return [passed,fail.length,fail.slice(0,3)]}""")
 assert results[0] > 0 and results[1] == 0, results
 print('Successful routes', results[0])
+# Test signed flank contacts, center bypass and continued motion past the player.
+assert page.evaluate("""()=>{
+ const R=BlobRunner;
+ for(let level=0;level<7;level++){
+  let L=BlobMath.makeLevel(level,9),counts=[4,6,8,8,10,12,12];
+  if(L.raiders.length!==counts[level]||L.raiders.some(a=>Math.abs(a.v)<4||Math.abs(a.x)!==.68))return false;
+ }
+ for(let mode of ['merge','cancel','center','zero']){
+  R.newRun(0,'standard',9);const s=R.state();
+  const a=s.incoming.find(e=>e.optional&&e.v===4),z=a.meetZ;
+  s.next=1;s.position=z-1;s.target=s.x=mode==='center'?0:a.x;
+  s.value=mode==='merge'||mode==='center'?12:mode==='zero'?-4:-12;
+  R.step(1/60);
+  if(mode==='center'){
+   if(s.value!==12||!a.missed||a.done)return false;
+   const before=a.z;for(let i=0;i<70;i++)R.step(1/60);
+   if(!a.done||a.z>=before)return false;
+  }else if(mode==='merge'){
+   if(s.value!==16||!a.done||s.next!==1)return false;
+  }else{
+   if(!s.cancel||s.cancel.enemyId!==a.id)return false;
+   for(let i=0;i<40;i++)R.step(1/60);
+   if(mode==='zero'){
+    if(s.mode!=='ended'||s.value!==0)return false;
+    document.getElementById('result').close();
+   }else if(s.value!==-8||!a.done||s.next!==1)return false;
+  }
+ }
+ return true;
+}""")
+print('Bridge flank attacks passed')
 page.goto(url+'boss.html?autostart=1&army=12')
 print(page.evaluate("""()=>{
 const B=BossLab,S=B.snapshot,T=B.test,run=n=>{for(let i=0;i<n;i++)B.step(1/60)},a=(ok,t)=>{if(!ok)throw Error(t)};
